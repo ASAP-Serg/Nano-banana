@@ -33,6 +33,7 @@ class User(Base):
     gpt_rewrite_temperature = Column(Float, nullable=True)
     gpt_enhance_max_tokens = Column(Integer, nullable=True)
     gpt_rewrite_max_tokens = Column(Integer, nullable=True)
+    gpt_chat_model = Column(String, nullable=True)  # OpenRouter chat slug; null = server default
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, onupdate=datetime.utcnow)
     last_login = Column(DateTime, nullable=True)

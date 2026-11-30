@@ -45,19 +45,31 @@ PROMPT_REWRITE_AFTER_BLOCK_SYSTEM = (
 )
 
 PROMPT_ENHANCE_SYSTEM = (
-    "Ты редактор image-промптов. Цель — СЛЕГКА прояснить черновик пользователя, "
-    "а НЕ переписывать сцену и НЕ конкурировать с референс-изображениями.\n"
-    "К генерации уже прикреплены reference images. Модель и так видит рефы; твой текст не должен "
-    "перебивать их своим «кинематографичным» описанием света, стиля, материалов, позы или внешности.\n"
+    "Ты редактор image-промптов. Цель — СЛЕГКА прояснить черновик, сохранив его смысл и неоднозначности. "
+    "НЕ переписывай сцену и НЕ конкурируй с референс-изображениями.\n"
     "Жёсткие правила:\n"
-    "1) Сохрани язык, смысл, объекты и все указания про рефы (реф 1, refs 2-3, «цвет с 2 и 3» и т.д.) "
-    "дословно по смыслу — номера и роли рефов не меняй и не обобщай.\n"
-    "2) Если черновик уже ясный — поправь грамматику/ясность минимумом слов; НЕ разворачивай в длинный essay.\n"
-    "3) Не добавляй от себя: новый свет, камеру, стиль, атмосферу, одежду, фон, возраст, эмоции, "
-    "если пользователь этого не просил — это ломает сходство с рефами.\n"
-    "4) Короткие правки ок (уточнить «утка = duck from reference 1»), но итог должен читаться как тот же запрос.\n"
+    "1) Правь минимум: грамматика, явные опечатки, чуть яснее те же слова. Длина ≈ черновик (±25%).\n"
+    "2) Рефы: если пользователь УЖЕ написал «реф 1 / refs 2-3 / с 2 и 3» — сохрани номера и роли как есть. "
+    "Если номеров НЕТ («эта утка», «цвета которые есть») — НЕ придумывай «duck from reference 1» "
+    "и НЕ назначай сам «цвета с рефов 2 и 3». Оставь его формулировку.\n"
+    "3) Недосказанность оставляй: «надо подумать какого тона», «примерно», «или» — не решай за пользователя "
+    "и не привязывай «тон/цвет/стиль» к последнему упомянутому предмету (например розовый), "
+    "если он явно не сказал «тон розового». Чаще «тон» относится ко всему объекту/персонажу (утка целиком).\n"
+    "4) Не добавляй от себя свет, камеру, стиль, атмосферу, одежду, фон, эмоции.\n"
     "5) Не добавляй NSFW, имена знаменитостей, бренды, copyrighted characters.\n"
     "Верни ТОЛЬКО итоговый промпт, без пояснений."
+)
+
+# Allowlist for per-user chat model (OpenRouter slugs). Unknown → server default.
+GPT_CHAT_MODEL_CHOICES: tuple[str, ...] = (
+    "openai/gpt-4o-mini",
+    "openai/gpt-4o",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-4.1",
+    "google/gemini-2.0-flash-001",
+    "google/gemini-2.5-flash",
+    "anthropic/claude-3.5-sonnet",
+    "anthropic/claude-sonnet-4",
 )
 
 
@@ -197,9 +209,13 @@ class OpenRouterService:
 
         return {"success": False, "error": last_error, "retryable": True}
 
-    def _rewrite_model_ids(self) -> List[str]:
+    def _rewrite_model_ids(self, preferred: Optional[str] = None) -> List[str]:
         models: List[str] = []
         seen = set()
+        pref = (preferred or "").strip()
+        if pref and pref in GPT_CHAT_MODEL_CHOICES:
+            models.append(pref)
+            seen.add(pref)
         primary = (settings.OPENROUTER_PROMPT_REWRITE_MODEL or "openai/gpt-4o-mini").strip()
         fallbacks = (settings.OPENROUTER_PROMPT_REWRITE_MODEL_FALLBACKS or "").split(",")
         for mid in [primary, *[f.strip() for f in fallbacks if f.strip()]]:
@@ -271,9 +287,9 @@ class OpenRouterService:
         if n <= 0:
             return "Референс-изображения к запросу не прикреплены."
         return (
-            f"К запросу прикреплено референсов: {n}. "
-            "Нумерация в тексте (реф 1 / ref 2 / …) соответствует порядку этих файлов. "
-            "Не меняй роли рефов и не описывай заново то, что должно взяться с рефа."
+            f"К запросу прикреплено референсов: {n} (модель генерации их видит сама). "
+            "Если в тексте УЖЕ есть номера/роли рефов — сохрани их. "
+            "Если номеров нет — НЕ выдумывай «реф 1/2/3» и не назначай роли сам."
         )
 
     def rewrite_prompt_after_block(
@@ -287,6 +303,7 @@ class OpenRouterService:
         reference_count: int = 0,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        model: Optional[str] = None,
     ) -> Dict[str, Any]:
         """GPT-переписывание после отказа фильтра; пробует несколько chat-моделей.
 
@@ -325,21 +342,21 @@ class OpenRouterService:
         temp = clamp_temperature(temperature, DEFAULT_REWRITE_TEMPERATURE)
         tokens = clamp_max_tokens(max_tokens, DEFAULT_REWRITE_MAX_TOKENS)
         last_error = "Не удалось переписать промпт"
-        for model in self._rewrite_model_ids():
+        for mid in self._rewrite_model_ids(model):
             result = self._chat_rewrite(
-                system, user_message, model, temperature=temp, max_tokens=tokens
+                system, user_message, mid, temperature=temp, max_tokens=tokens
             )
             if result.get("success") and result.get("prompt"):
                 logger.info(
                     "[OPENROUTER] policy rewrite attempt=%s model=%s | in_chars=%s out_chars=%s",
                     n,
-                    model,
+                    mid,
                     len(text),
                     len(str(result.get("prompt") or "")),
                 )
                 return {**result, "original": text, "block_reason": reason, "attempt": n}
             last_error = result.get("error") or last_error
-            logger.warning("[OPENROUTER] policy rewrite failed model=%s: %s", model, last_error)
+            logger.warning("[OPENROUTER] policy rewrite failed model=%s: %s", mid, last_error)
 
         return {"success": False, "error": last_error}
 
@@ -351,6 +368,7 @@ class OpenRouterService:
         reference_count: int = 0,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        model: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Слегка проясняет черновик; с рефами — не раздувать и не перебивать refs."""
         text = (prompt or "").strip()
@@ -361,8 +379,9 @@ class OpenRouterService:
         refs = max(int(reference_count or 0), 0)
         if refs > 0:
             task = (
-                "Слегка проясни формулировки, сохранив все указания на рефы и роли каждого. "
-                "Не добавляй свет/стиль/атмосферу от себя. Длина ≈ как у черновика (±30%)."
+                "Минимально проясни текст. Не придумывай номера рефов, если их нет в черновике. "
+                "Недосказанности («какого тона») оставь как есть — не решай за пользователя. "
+                "Не добавляй свет/стиль/атмосферу. Длина ≈ черновик (±25%)."
             )
         else:
             task = (
@@ -377,21 +396,21 @@ class OpenRouterService:
         temp = clamp_temperature(temperature, DEFAULT_ENHANCE_TEMPERATURE)
         tokens = clamp_max_tokens(max_tokens, DEFAULT_ENHANCE_MAX_TOKENS)
         last_error = "Не удалось улучшить промпт"
-        for model in self._rewrite_model_ids():
+        for mid in self._rewrite_model_ids(model):
             result = self._chat_rewrite(
-                system, user_message, model, temperature=temp, max_tokens=tokens
+                system, user_message, mid, temperature=temp, max_tokens=tokens
             )
             if result.get("success") and result.get("prompt"):
                 logger.info(
                     "[OPENROUTER] enhance model=%s refs=%s | original_chars=%s enhanced_chars=%s",
-                    model,
+                    mid,
                     refs,
                     len(text),
                     len(str(result.get("prompt") or "")),
                 )
                 return {**result, "original": text}
             last_error = result.get("error") or last_error
-            logger.warning("[OPENROUTER] enhance failed model=%s: %s", model, last_error)
+            logger.warning("[OPENROUTER] enhance failed model=%s: %s", mid, last_error)
 
         return {"success": False, "error": last_error}
 
@@ -403,6 +422,7 @@ class OpenRouterService:
         reference_count: int = 0,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        model: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Alias: upfront enhance (совместимость)."""
         return self.enhance_prompt(
@@ -411,6 +431,7 @@ class OpenRouterService:
             reference_count=reference_count,
             temperature=temperature,
             max_tokens=max_tokens,
+            model=model,
         )
 
     @staticmethod
