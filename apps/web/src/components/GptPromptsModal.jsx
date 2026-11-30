@@ -5,6 +5,18 @@ import Modal from "./Modal.jsx";
 
 const MAX_LEN = 6000;
 
+function clampTemp(v) {
+  const n = Number(v);
+  if (Number.isNaN(n)) return 0.25;
+  return Math.min(1.5, Math.max(0, n));
+}
+
+function clampTokens(v) {
+  const n = parseInt(v, 10);
+  if (Number.isNaN(n)) return 500;
+  return Math.min(2000, Math.max(64, n));
+}
+
 export default function GptPromptsModal({ onClose }) {
   const [enhance, setEnhance] = useState("");
   const [rewrite, setRewrite] = useState("");
@@ -12,8 +24,33 @@ export default function GptPromptsModal({ onClose }) {
   const [rewriteDefault, setRewriteDefault] = useState("");
   const [enhanceCustom, setEnhanceCustom] = useState(false);
   const [rewriteCustom, setRewriteCustom] = useState(false);
+  const [enhanceTemp, setEnhanceTemp] = useState(0.25);
+  const [rewriteTemp, setRewriteTemp] = useState(0.35);
+  const [enhanceTokens, setEnhanceTokens] = useState(500);
+  const [rewriteTokens, setRewriteTokens] = useState(600);
+  const [enhanceTempDefault, setEnhanceTempDefault] = useState(0.25);
+  const [rewriteTempDefault, setRewriteTempDefault] = useState(0.35);
+  const [enhanceTokensDefault, setEnhanceTokensDefault] = useState(500);
+  const [rewriteTokensDefault, setRewriteTokensDefault] = useState(600);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  function applyPayload(data) {
+    setEnhanceDefault(data.enhance_default || "");
+    setRewriteDefault(data.rewrite_default || "");
+    setEnhanceCustom(Boolean(data.enhance_is_custom));
+    setRewriteCustom(Boolean(data.rewrite_is_custom));
+    setEnhance(data.enhance_system || data.enhance_default || "");
+    setRewrite(data.rewrite_system || data.rewrite_default || "");
+    setEnhanceTemp(clampTemp(data.enhance_temperature ?? data.enhance_temperature_default ?? 0.25));
+    setRewriteTemp(clampTemp(data.rewrite_temperature ?? data.rewrite_temperature_default ?? 0.35));
+    setEnhanceTokens(clampTokens(data.enhance_max_tokens ?? data.enhance_max_tokens_default ?? 500));
+    setRewriteTokens(clampTokens(data.rewrite_max_tokens ?? data.rewrite_max_tokens_default ?? 600));
+    setEnhanceTempDefault(clampTemp(data.enhance_temperature_default ?? 0.25));
+    setRewriteTempDefault(clampTemp(data.rewrite_temperature_default ?? 0.35));
+    setEnhanceTokensDefault(clampTokens(data.enhance_max_tokens_default ?? 500));
+    setRewriteTokensDefault(clampTokens(data.rewrite_max_tokens_default ?? 600));
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -21,12 +58,7 @@ export default function GptPromptsModal({ onClose }) {
       try {
         const data = await api.getGptPrompts();
         if (cancelled) return;
-        setEnhanceDefault(data.enhance_default || "");
-        setRewriteDefault(data.rewrite_default || "");
-        setEnhanceCustom(Boolean(data.enhance_is_custom));
-        setRewriteCustom(Boolean(data.rewrite_is_custom));
-        setEnhance(data.enhance_system || data.enhance_default || "");
-        setRewrite(data.rewrite_system || data.rewrite_default || "");
+        applyPayload(data);
       } catch (err) {
         toast(err.message || "Не удалось загрузить GPT-промпты", "error");
         onClose?.();
@@ -46,12 +78,13 @@ export default function GptPromptsModal({ onClose }) {
       const data = await api.saveGptPrompts({
         enhance_system: enhance.slice(0, MAX_LEN),
         rewrite_system: rewrite.slice(0, MAX_LEN),
+        enhance_temperature: clampTemp(enhanceTemp),
+        rewrite_temperature: clampTemp(rewriteTemp),
+        enhance_max_tokens: clampTokens(enhanceTokens),
+        rewrite_max_tokens: clampTokens(rewriteTokens),
       });
-      setEnhanceCustom(Boolean(data.enhance_is_custom));
-      setRewriteCustom(Boolean(data.rewrite_is_custom));
-      setEnhance(data.enhance_system || data.enhance_default || "");
-      setRewrite(data.rewrite_system || data.rewrite_default || "");
-      toast("GPT-промпты сохранены — только для вашего аккаунта");
+      applyPayload(data);
+      toast("Настройки GPT сохранены — только для вашего аккаунта");
     } catch (err) {
       toast(err.message, "error");
     } finally {
@@ -62,12 +95,13 @@ export default function GptPromptsModal({ onClose }) {
   async function resetBoth() {
     setBusy(true);
     try {
-      const data = await api.saveGptPrompts({ reset_enhance: true, reset_rewrite: true });
-      setEnhanceCustom(false);
-      setRewriteCustom(false);
-      setEnhance(data.enhance_default || "");
-      setRewrite(data.rewrite_default || "");
-      toast("Сброшено к стандартным промптам");
+      const data = await api.saveGptPrompts({
+        reset_enhance: true,
+        reset_rewrite: true,
+        reset_knobs: true,
+      });
+      applyPayload(data);
+      toast("Сброшено к стандартным промптам и параметрам");
     } catch (err) {
       toast(err.message, "error");
     } finally {
@@ -76,11 +110,10 @@ export default function GptPromptsModal({ onClose }) {
   }
 
   return (
-    <Modal title="Промпты GPT (личные)" onClose={onClose} wide>
+    <Modal title="Настройки GPT (личные)" onClose={onClose} wide>
       <p className="small text-muted mb-3">
-        Это инструкции для GPT, когда включены галочки «автоулучшение» и «при блокировках». Правки только у
-        вас — на других пользователей не влияют. Сервер обрезает опасные символы и всегда добавляет жёсткий
-        хвост «вернуть только image prompt».
+        Инструкции и параметры чата для галочек «автоулучшение» / «при блокировках». Только ваш аккаунт.
+        Ниже температура: ниже = стабильнее и ближе к тексту; выше = свободнее перефразирует.
       </p>
       {loading ? (
         <p className="small text-muted">Загрузка…</p>
@@ -93,14 +126,14 @@ export default function GptPromptsModal({ onClose }) {
             </div>
             <textarea
               className="form-control font-monospace small"
-              rows={6}
+              rows={5}
               maxLength={MAX_LEN}
               value={enhance}
               onChange={(e) => setEnhance(e.target.value.slice(0, MAX_LEN))}
               spellCheck={false}
               required
             />
-            <div className="form-text">
+            <div className="form-text mb-2">
               {enhance.length}/{MAX_LEN}
               <button
                 type="button"
@@ -111,7 +144,36 @@ export default function GptPromptsModal({ onClose }) {
                 Подставить стандарт
               </button>
             </div>
+            <div className="row g-2">
+              <div className="col-6">
+                <label className="form-label small mb-0">Temperature</label>
+                <input
+                  className="form-control form-control-sm"
+                  type="number"
+                  min={0}
+                  max={1.5}
+                  step={0.05}
+                  value={enhanceTemp}
+                  onChange={(e) => setEnhanceTemp(e.target.value)}
+                />
+                <div className="form-text">дефолт {enhanceTempDefault}</div>
+              </div>
+              <div className="col-6">
+                <label className="form-label small mb-0">max_tokens</label>
+                <input
+                  className="form-control form-control-sm"
+                  type="number"
+                  min={64}
+                  max={2000}
+                  step={50}
+                  value={enhanceTokens}
+                  onChange={(e) => setEnhanceTokens(e.target.value)}
+                />
+                <div className="form-text">дефолт {enhanceTokensDefault}</div>
+              </div>
+            </div>
           </div>
+
           <div className="mb-3">
             <div className="d-flex justify-content-between align-items-baseline gap-2">
               <label className="form-label mb-1">Перепись при блокировке фильтра</label>
@@ -119,14 +181,14 @@ export default function GptPromptsModal({ onClose }) {
             </div>
             <textarea
               className="form-control font-monospace small"
-              rows={6}
+              rows={5}
               maxLength={MAX_LEN}
               value={rewrite}
               onChange={(e) => setRewrite(e.target.value.slice(0, MAX_LEN))}
               spellCheck={false}
               required
             />
-            <div className="form-text">
+            <div className="form-text mb-2">
               {rewrite.length}/{MAX_LEN}
               <button
                 type="button"
@@ -137,13 +199,42 @@ export default function GptPromptsModal({ onClose }) {
                 Подставить стандарт
               </button>
             </div>
+            <div className="row g-2">
+              <div className="col-6">
+                <label className="form-label small mb-0">Temperature</label>
+                <input
+                  className="form-control form-control-sm"
+                  type="number"
+                  min={0}
+                  max={1.5}
+                  step={0.05}
+                  value={rewriteTemp}
+                  onChange={(e) => setRewriteTemp(e.target.value)}
+                />
+                <div className="form-text">дефолт {rewriteTempDefault}</div>
+              </div>
+              <div className="col-6">
+                <label className="form-label small mb-0">max_tokens</label>
+                <input
+                  className="form-control form-control-sm"
+                  type="number"
+                  min={64}
+                  max={2000}
+                  step={50}
+                  value={rewriteTokens}
+                  onChange={(e) => setRewriteTokens(e.target.value)}
+                />
+                <div className="form-text">дефолт {rewriteTokensDefault}</div>
+              </div>
+            </div>
           </div>
+
           <div className="d-flex flex-wrap gap-2">
             <button className="btn btn-primary" disabled={busy}>
               {busy ? "Сохраняем…" : "Сохранить"}
             </button>
             <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={resetBoth}>
-              Сбросить оба
+              Сбросить всё
             </button>
             <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={onClose}>
               Закрыть
