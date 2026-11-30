@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm.attributes import flag_modified
 
 from nano_banana.config import settings
-from nano_banana.db.models import Generation
+from nano_banana.db.models import Generation, User
 from nano_banana.db.session import db_service
 from nano_banana.error_log import save_error_to_file
 from nano_banana.generation import runtime
@@ -196,6 +196,18 @@ def _add_gpt_rewrite_cost(generation, rewrite_result: dict) -> None:
     generation.generation_metadata["gpt_rewrite_cost_usd"] = round(prev + amount, 8)
 
 
+def _user_gpt_system_prompts(session, user_id: Optional[int]) -> tuple[Optional[str], Optional[str]]:
+    """Return (enhance_system, rewrite_system); None means use built-in default."""
+    if not user_id:
+        return None, None
+    row = session.query(User).filter(User.id == user_id).first()
+    if not row:
+        return None, None
+    enhance = (getattr(row, "gpt_enhance_system", None) or "").strip() or None
+    rewrite = (getattr(row, "gpt_rewrite_system", None) or "").strip() or None
+    return enhance, rewrite
+
+
 def _try_upfront_gpt_enhance(generation, session, prompt: str, keys: dict) -> Optional[str]:
     openrouter_key = keys.get("openrouter")
     if not openrouter_key:
@@ -212,11 +224,16 @@ def _try_upfront_gpt_enhance(generation, session, prompt: str, keys: dict) -> Op
     generation.generation_metadata["status_detail"] = "GPT улучшает промпт…"
     flag_modified(generation, "generation_metadata")
     session.commit()
-    rewrite_result = OpenRouterService(api_key=openrouter_key).enhance_prompt(prompt)
+    enhance_system, _ = _user_gpt_system_prompts(session, generation.user_id)
+    rewrite_result = OpenRouterService(api_key=openrouter_key).enhance_prompt(
+        prompt, system_prompt=enhance_system
+    )
     if rewrite_result.get("success") and rewrite_result.get("prompt"):
         enhanced = str(rewrite_result["prompt"]).strip()
         generation.generation_metadata["rewritten_prompt"] = enhanced
         generation.generation_metadata["rewrite_model"] = rewrite_result.get("model")
+        if enhance_system:
+            generation.generation_metadata["gpt_enhance_custom"] = True
         _add_gpt_rewrite_cost(generation, rewrite_result)
         generation.generation_metadata.pop("rewrite_error", None)
         generation.generation_metadata.pop("status_detail", None)
@@ -246,11 +263,13 @@ def _try_policy_gpt_rewrite(generation, session, generation_id: int, prompt: str
     original_prompt = str(
         generation.generation_metadata.get("original_prompt") or generation.prompt or prompt or ""
     )
+    _, rewrite_system = _user_gpt_system_prompts(session, generation.user_id)
     rewrite_result = OpenRouterService(api_key=openrouter_key).rewrite_prompt_after_block(
         prompt,
         block_reason,
         attempt=attempt_n,
         original_prompt=original_prompt,
+        system_prompt=rewrite_system,
     )
     if rewrite_result.get("success") and rewrite_result.get("prompt"):
         attempts.append(
@@ -265,6 +284,8 @@ def _try_policy_gpt_rewrite(generation, session, generation_id: int, prompt: str
         generation.generation_metadata["policy_gpt_attempts"] = attempts
         generation.generation_metadata["rewritten_prompt"] = rewrite_result.get("prompt")
         generation.generation_metadata["rewrite_model"] = rewrite_result.get("model")
+        if rewrite_system:
+            generation.generation_metadata["gpt_rewrite_custom"] = True
         _add_gpt_rewrite_cost(generation, rewrite_result)
         generation.generation_metadata.pop("rewrite_error", None)
         # Keep generation.prompt as the user's original; GPT text lives in metadata.

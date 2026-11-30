@@ -8,6 +8,7 @@ from datetime import datetime
 
 MAX_PROMPT_LENGTH = 4000
 MAX_NEGATIVE_PROMPT_LENGTH = 2000
+MAX_GPT_SYSTEM_PROMPT_LENGTH = 6000
 MAX_REFERENCE_IMAGES = 4
 MAX_MODEL_NAME_LENGTH = 64
 ALLOWED_RESOLUTIONS = frozenset({"1K", "2K", "4K"})
@@ -312,6 +313,38 @@ class ReplicateApiKeyResponse(BaseModel):
     has_bananalab_key: Optional[bool] = None
     has_openrouter_key: Optional[bool] = None
     selected_provider: Optional[str] = None
+
+
+class UserGptPromptsResponse(BaseModel):
+    """Personal GPT system prompts; null custom = built-in default is used."""
+
+    enhance_system: Optional[str] = None
+    rewrite_system: Optional[str] = None
+    enhance_default: str
+    rewrite_default: str
+    enhance_is_custom: bool = False
+    rewrite_is_custom: bool = False
+
+
+class UserGptPromptsUpdate(BaseModel):
+    """Omit a field to leave it unchanged; empty string / reset_* clears that slot to default."""
+
+    enhance_system: Optional[str] = None
+    rewrite_system: Optional[str] = None
+    reset_enhance: bool = False
+    reset_rewrite: bool = False
+
+    @field_validator("enhance_system", "rewrite_system")
+    @classmethod
+    def validate_system_prompt(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        # Empty string = explicit reset; non-empty goes through sanitize on the router.
+        text = str(v).replace("\r\n", "\n").replace("\r", "\n").strip()
+        if len(text) > MAX_GPT_SYSTEM_PROMPT_LENGTH:
+            raise ValueError(f"Промпт слишком длинный (макс. {MAX_GPT_SYSTEM_PROMPT_LENGTH})")
+        return text
+
 
 # Генерация изображений
 class ImageGenerationRequest(BaseModel):

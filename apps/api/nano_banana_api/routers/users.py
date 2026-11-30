@@ -1,5 +1,5 @@
-"""Ключи провайдеров пользователя."""
-from typing import Annotated
+"""Ключи провайдеров и персональные GPT-промпты пользователя."""
+from typing import Annotated, Optional
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -10,13 +10,43 @@ from nano_banana.db.models import User
 from nano_banana.db.session import db_service
 from nano_banana.generation.keys import dump_user_api_keys, parse_stored_keys
 from nano_banana.providers.detect import infer_image_api_provider
+from nano_banana.providers.gpt_prompt_safety import sanitize_gpt_system_prompt
+from nano_banana.providers.openrouter import PROMPT_ENHANCE_SYSTEM, PROMPT_REWRITE_AFTER_BLOCK_SYSTEM
 from nano_banana.rate_limit import check_rate_limit, client_ip_from_request
-from nano_banana.schemas import ReplicateApiKeyRequest, ReplicateApiKeyResponse
+from nano_banana.schemas import (
+    ReplicateApiKeyRequest,
+    ReplicateApiKeyResponse,
+    UserGptPromptsResponse,
+    UserGptPromptsUpdate,
+)
 from nano_banana.tokens import TokenPayload
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/users", tags=["users"])
 _EMPTY = {"replicate": "", "bananalab": "", "openrouter": ""}
+
+
+def _gpt_prompts_response(db_user: User) -> UserGptPromptsResponse:
+    enhance = (db_user.gpt_enhance_system or "").strip() or None
+    rewrite = (db_user.gpt_rewrite_system or "").strip() or None
+    return UserGptPromptsResponse(
+        enhance_system=enhance,
+        rewrite_system=rewrite,
+        enhance_default=PROMPT_ENHANCE_SYSTEM,
+        rewrite_default=PROMPT_REWRITE_AFTER_BLOCK_SYSTEM,
+        enhance_is_custom=bool(enhance),
+        rewrite_is_custom=bool(rewrite),
+    )
+
+
+def _store_or_default(raw: Optional[str], default: str) -> Optional[str]:
+    """Sanitize; None/empty → default (stored as NULL). Equal to default → NULL."""
+    cleaned = sanitize_gpt_system_prompt(raw)
+    if cleaned is None:
+        return None
+    if cleaned == default.strip():
+        return None
+    return cleaned
 
 
 def _selected_provider(keys: dict) -> str:
@@ -110,3 +140,61 @@ async def delete_api_key(
         session.commit()
     logger.info("[USER] Все API ключи удалены для пользователя %s", user.user_id)
     return {"message": "Все API ключи удалены с сервера"}
+
+
+@router.get("/gpt-prompts", response_model=UserGptPromptsResponse)
+async def get_gpt_prompts(user: Annotated[TokenPayload, Depends(auth_service.get_current_user)]):
+    """Personal system prompts for GPT enhance / rewrite-after-block (only this user)."""
+    with db_service.get_session() as session:
+        db_user = session.query(User).filter(User.id == user.user_id).first()
+        if not db_user or not db_user.is_active:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+        require_sensitive_access(db_user)
+        return _gpt_prompts_response(db_user)
+
+
+@router.put("/gpt-prompts", response_model=UserGptPromptsResponse)
+async def update_gpt_prompts(
+    body: UserGptPromptsUpdate,
+    http_request: Request,
+    user: Annotated[TokenPayload, Depends(auth_service.get_current_user)],
+):
+    """Save personal GPT system prompts. Empty / reset_* → built-in default for that user only."""
+    check_rate_limit(
+        "gpt-prompts-put",
+        f"{client_ip_from_request(http_request)}:{user.user_id}",
+        30,
+        3600,
+        "Слишком много правок GPT-промптов. Попробуйте позже.",
+    )
+    with db_service.get_session() as session:
+        db_user = session.query(User).filter(User.id == user.user_id).first()
+        if not db_user or not db_user.is_active:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+        require_sensitive_access(db_user)
+        try:
+            if body.reset_enhance or body.enhance_system is not None:
+                if body.reset_enhance or body.enhance_system == "":
+                    db_user.gpt_enhance_system = None
+                else:
+                    db_user.gpt_enhance_system = _store_or_default(
+                        body.enhance_system, PROMPT_ENHANCE_SYSTEM
+                    )
+            if body.reset_rewrite or body.rewrite_system is not None:
+                if body.reset_rewrite or body.rewrite_system == "":
+                    db_user.gpt_rewrite_system = None
+                else:
+                    db_user.gpt_rewrite_system = _store_or_default(
+                        body.rewrite_system, PROMPT_REWRITE_AFTER_BLOCK_SYSTEM
+                    )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        session.commit()
+        session.refresh(db_user)
+        logger.info(
+            "[USER] GPT prompts updated user=%s enhance_custom=%s rewrite_custom=%s",
+            user.user_id,
+            bool(db_user.gpt_enhance_system),
+            bool(db_user.gpt_rewrite_system),
+        )
+        return _gpt_prompts_response(db_user)
