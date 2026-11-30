@@ -66,6 +66,8 @@ def rewrite_metadata_fields(metadata: Optional[dict]) -> dict:
         "original_prompt": meta.get("original_prompt"),
         "sanitized_prompt": meta.get("sanitized_prompt"),
         "sanitize_replacements": meta.get("sanitize_replacements"),
+        "sanitize_stage": meta.get("sanitize_stage"),
+        "policy_retry_stage": meta.get("policy_retry_stage"),
         "rewritten_prompt": meta.get("rewritten_prompt"),
         "rewrite_model": meta.get("rewrite_model"),
         "rewrite_error": meta.get("rewrite_error"),
@@ -421,26 +423,11 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
             if provider == "bananalab" and model_name not in SUPPORTED_BANANALAB_FRONTEND_MODELS:
                 logger.warning("[GENERATION] unsupported Moonez model '%s' ignored by API", model_name)
 
+            # Progressive retry: attempt #1 = user prompt as-written (keep celebrity names).
+            # On policy block (if rewrite checkbox): nsfw_only → then GPT/lookalike.
             prompt_for_generation = request_data.get("prompt") or ""
             rewrite_requested = bool(request_data.get("rewrite_prompt"))
             enhance_requested = bool(request_data.get("enhance_prompt"))
-            # Local soft pass: celebrity → detailed lookalike + hard NSFW → soft erotic
-            # (NOT fully clothed). Image-model safety may still clamp further.
-            sanitized = sanitize_prompt(prompt_for_generation, mode="soft")
-            if sanitized.get("changed") and sanitized.get("prompt"):
-                if not generation.generation_metadata:
-                    generation.generation_metadata = {}
-                generation.generation_metadata.setdefault("original_prompt", prompt_for_generation)
-                generation.generation_metadata["sanitized_prompt"] = sanitized["prompt"]
-                generation.generation_metadata["sanitize_replacements"] = sanitized.get("replacements") or []
-                flag_modified(generation, "generation_metadata")
-                session.commit()
-                prompt_for_generation = sanitized["prompt"]
-                logger.info(
-                    "[GENERATION] %s soft sanitize applied (%s rules)",
-                    generation_id,
-                    len(sanitized.get("replacements") or []),
-                )
             _init_gpt_prompt_metadata(
                 generation,
                 session,
@@ -448,8 +435,8 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                 rewrite_requested=rewrite_requested,
                 enhance_requested=enhance_requested,
             )
-            max_policy_gpt = settings.MAX_POLICY_GPT_RETRIES if rewrite_requested else 0
-            policy_gpt_used = 0
+            max_policy_retries = settings.MAX_POLICY_GPT_RETRIES if rewrite_requested else 0
+            policy_retry_used = 0
             result = None
             last_raw_error = ""
             try:
@@ -551,35 +538,104 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                 policy_hit = is_policy_block_error(last_raw_error) or is_policy_block_error(
                     error_message
                 )
-                if rewrite_requested and policy_hit and policy_gpt_used < max_policy_gpt:
-                    if not keys.get("openrouter"):
-                        if not generation.generation_metadata:
-                            generation.generation_metadata = {}
-                        generation.generation_metadata["rewrite_error"] = (
-                            "GPT авто-переписывание недоступно — добавьте ключ sk-or_ в настройках."
-                        )
-                        flag_modified(generation, "generation_metadata")
-                        session.commit()
-                        break
-                    logger.info(
-                        "[GENERATION] %s policy block — GPT rewrite attempt %s/%s raw=%r",
-                        generation_id,
-                        policy_gpt_used + 1,
-                        max_policy_gpt,
-                        (last_raw_error or "")[:200],
-                    )
-                    new_prompt = _try_policy_gpt_rewrite(
-                        generation,
-                        session,
-                        generation_id,
-                        prompt_for_generation,
-                        error_message,
-                        keys,
-                        reference_count=len(provider_refs or []),
-                    )
-                    if new_prompt and new_prompt.strip() != prompt_for_generation.strip():
+                if rewrite_requested and policy_hit and policy_retry_used < max_policy_retries:
+                    next_stage = policy_retry_used  # 0 = nsfw_only first, then lookalike
+                    new_prompt = None
+                    stage_label = None
+
+                    if next_stage == 0:
+                        soft_nsfw = sanitize_prompt(prompt_for_generation, mode="nsfw_only")
+                        if soft_nsfw.get("changed") and soft_nsfw.get("prompt"):
+                            new_prompt = str(soft_nsfw["prompt"]).strip()
+                            stage_label = "nsfw_only"
+                            if not generation.generation_metadata:
+                                generation.generation_metadata = {}
+                            generation.generation_metadata.setdefault(
+                                "original_prompt",
+                                generation.generation_metadata.get("original_prompt")
+                                or request_data.get("prompt")
+                                or prompt_for_generation,
+                            )
+                            generation.generation_metadata["sanitized_prompt"] = new_prompt
+                            generation.generation_metadata["sanitize_replacements"] = (
+                                soft_nsfw.get("replacements") or []
+                            )
+                            generation.generation_metadata["sanitize_stage"] = stage_label
+                            generation.generation_metadata["policy_retry_stage"] = stage_label
+                            generation.generation_metadata["status_detail"] = (
+                                "Повтор: смягчили только NSFW, имя оставили…"
+                            )
+                            flag_modified(generation, "generation_metadata")
+                            session.commit()
+                            logger.info(
+                                "[GENERATION] %s policy block — nsfw_only retry %s/%s",
+                                generation_id,
+                                policy_retry_used + 1,
+                                max_policy_retries,
+                            )
+
+                    if not new_prompt:
+                        # Lookalike stage: GPT rewrite, or local soft sanitize without OpenRouter.
+                        if keys.get("openrouter"):
+                            logger.info(
+                                "[GENERATION] %s policy block — GPT lookalike attempt %s/%s raw=%r",
+                                generation_id,
+                                policy_retry_used + 1,
+                                max_policy_retries,
+                                (last_raw_error or "")[:200],
+                            )
+                            gpt_out = _try_policy_gpt_rewrite(
+                                generation,
+                                session,
+                                generation_id,
+                                prompt_for_generation,
+                                error_message,
+                                keys,
+                                reference_count=len(provider_refs or []),
+                            )
+                            if gpt_out and gpt_out.strip() != prompt_for_generation.strip():
+                                new_prompt = gpt_out.strip()
+                                stage_label = "gpt_rewrite"
+                                if not generation.generation_metadata:
+                                    generation.generation_metadata = {}
+                                generation.generation_metadata["policy_retry_stage"] = stage_label
+                                flag_modified(generation, "generation_metadata")
+                                session.commit()
+                        else:
+                            soft = sanitize_prompt(prompt_for_generation, mode="soft")
+                            if soft.get("changed") and soft.get("prompt"):
+                                new_prompt = str(soft["prompt"]).strip()
+                                stage_label = "soft_lookalike"
+                                if not generation.generation_metadata:
+                                    generation.generation_metadata = {}
+                                generation.generation_metadata["sanitized_prompt"] = new_prompt
+                                generation.generation_metadata["sanitize_replacements"] = (
+                                    soft.get("replacements") or []
+                                )
+                                generation.generation_metadata["sanitize_stage"] = stage_label
+                                generation.generation_metadata["policy_retry_stage"] = stage_label
+                                generation.generation_metadata["rewrite_error"] = (
+                                    "GPT недоступен (нет sk-or_) — локальный lookalike + soft NSFW."
+                                )
+                                flag_modified(generation, "generation_metadata")
+                                session.commit()
+                                logger.info(
+                                    "[GENERATION] %s policy block — soft_lookalike (no OpenRouter)",
+                                    generation_id,
+                                )
+                            else:
+                                if not generation.generation_metadata:
+                                    generation.generation_metadata = {}
+                                generation.generation_metadata["rewrite_error"] = (
+                                    "Авто-переписывание недоступно — добавьте ключ sk-or_ в настройках."
+                                )
+                                flag_modified(generation, "generation_metadata")
+                                session.commit()
+                                break
+
+                    if new_prompt and new_prompt != prompt_for_generation.strip():
                         prompt_for_generation = new_prompt
-                        policy_gpt_used += 1
+                        policy_retry_used += 1
                         continue
                     break
                 break

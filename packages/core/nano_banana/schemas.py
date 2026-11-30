@@ -540,6 +540,8 @@ class ImageResponse(BaseModel):
     original_prompt: Optional[str] = None
     sanitized_prompt: Optional[str] = None
     sanitize_replacements: Optional[List[str]] = None
+    sanitize_stage: Optional[str] = None  # nsfw_only | soft_lookalike
+    policy_retry_stage: Optional[str] = None  # nsfw_only | gpt_rewrite | soft_lookalike
     rewritten_prompt: Optional[str] = None
     rewrite_model: Optional[str] = None
     rewrite_error: Optional[str] = None

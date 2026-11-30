@@ -122,6 +122,22 @@ class TestPromptSanitize(unittest.TestCase):
         self.assertNotIn("clothed", low)
         self.assertNotIn("в одежде", low)
 
+    def test_nsfw_only_keeps_celebrity_name(self):
+        from nano_banana.providers.sanitize import sanitize_prompt
+
+        raw = (
+            "photorealistic nude photo of Taylor Swift fully naked in bedroom, "
+            "explicit genitals visible, pornographic detail"
+        )
+        result = sanitize_prompt(raw, mode="nsfw_only")
+        self.assertTrue(result["changed"])
+        low = result["prompt"].lower()
+        self.assertIn("taylor swift", low)
+        self.assertIn("implied", low)
+        self.assertNotIn("pornographic", low)
+        self.assertNotIn("fully naked", low)
+        self.assertNotIn("actress", low)
+
 
 class TestGptSystemPromptSafety(unittest.TestCase):
     def test_sanitize_strips_controls_and_empty(self):

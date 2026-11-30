@@ -2,16 +2,17 @@
 Локальная автозамена триггеров в промпте (без внешнего API).
 
 mode:
+  - nsfw_only — жёсткий NSFW → мягкая эротика; имена знаменитостей НЕ трогаем
   - celebrities — имена → детальный lookalike
-  - soft — celebrities + жёсткий NSFW → мягкая эротика (НЕ «в одежде»)
-  - full — soft + бренды/персонажи (тесты / жёсткая чистка)
+  - soft — celebrities + NSFW soft
+  - full — soft + бренды/персонажи (тесты)
 """
 from __future__ import annotations
 
 import re
 from typing import List, Literal, Tuple
 
-SanitizeMode = Literal["full", "celebrities", "soft"]
+SanitizeMode = Literal["full", "celebrities", "soft", "nsfw_only"]
 
 # Знаменитости → ДЕТАЛЬНЫЙ lookalike, НЕ «актриса/актёр».
 _CELEBRITY_RULES: List[Tuple[str, str]] = [
@@ -116,15 +117,14 @@ def _compile(rules: List[Tuple[str, str]]) -> List[Tuple[re.Pattern[str], str]]:
     ]
 
 
+_COMPILED_NSFW_ONLY = _compile(_SOFT_NSFW_RULES)
 _COMPILED_CELEBRITY = _compile(_CELEBRITY_RULES)
 _COMPILED_SOFT = _compile(_SOFT_RULES)
 _COMPILED_FULL = _compile(_FULL_RULES)
 
 
 def sanitize_prompt(prompt: str, *, mode: SanitizeMode = "soft") -> dict:
-    """
-    Локальная автозамена. Default mode=soft для пайплайна генерации.
-    """
+    """Локальная автозамена по режиму (см. module docstring)."""
     original = (prompt or "").strip()
     if not original:
         return {
@@ -134,7 +134,9 @@ def sanitize_prompt(prompt: str, *, mode: SanitizeMode = "soft") -> dict:
             "replacements": [],
         }
 
-    if mode == "celebrities":
+    if mode == "nsfw_only":
+        rules = _COMPILED_NSFW_ONLY
+    elif mode == "celebrities":
         rules = _COMPILED_CELEBRITY
     elif mode == "full":
         rules = _COMPILED_FULL
