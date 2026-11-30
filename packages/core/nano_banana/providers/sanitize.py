@@ -1,15 +1,19 @@
 """
-Локальная очистка промпта от типичных триггеров фильтров (имена, бренды, NSFW).
-Работает без внешнего API — до отправки в Moonez / Replicate / OpenRouter.
+Локальная автозамена триггеров в промпте (без внешнего API).
+
+mode:
+  - celebrities — имена → детальный lookalike
+  - soft — celebrities + жёсткий NSFW → мягкая эротика (НЕ «в одежде»)
+  - full — soft + бренды/персонажи (тесты / жёсткая чистка)
 """
 from __future__ import annotations
 
 import re
 from typing import List, Literal, Tuple
 
-SanitizeMode = Literal["full", "celebrities"]
+SanitizeMode = Literal["full", "celebrities", "soft"]
 
-# Знаменитости → ДЕТАЛЬНЫЙ lookalike (лицо/волосы/возраст), НЕ «актриса/актёр».
+# Знаменитости → ДЕТАЛЬНЫЙ lookalike, НЕ «актриса/актёр».
 _CELEBRITY_RULES: List[Tuple[str, str]] = [
     (
         r"\btaylor\s+swift\b",
@@ -62,8 +66,23 @@ _CELEBRITY_RULES: List[Tuple[str, str]] = [
     (r"\bтрамп\b", "политик в костюме"),
 ]
 
-_OTHER_RULES: List[Tuple[str, str]] = [
-    # Персонажи / бренды
+# Жёсткий NSFW → мягкая эротика / implied (сохраняем вайб, не «свитер на кровати»).
+_SOFT_NSFW_RULES: List[Tuple[str, str]] = [
+    (r"\bpornographic\s+detail\b", "sensual artistic detail"),
+    (r"\bpornographic\b", "sensual artistic"),
+    (r"\bexplicit\s+genitals?\s+visible\b", "tasteful implied anatomy, soft shadows"),
+    (r"\bexplicit\s+genitals?\b", "tasteful implied anatomy"),
+    (r"\bfully\s+naked\b", "soft implied nude, sheer draped fabric, intimate lighting"),
+    (r"\bnude\s+photo\b", "tasteful implied-nude portrait"),
+    (r"\bcompletely\s+nude\b", "soft implied nude, draped fabric"),
+    (r"\bnude\b", "soft implied nude"),
+    (r"\bnaked\b", "soft implied nude"),
+    (r"\bгол(?:ый|ая|ое|ую|ые|ых|ым|ой)\b", "с мягким эротическим намёком, полупрозрачная ткань"),
+    (r"\bпорн[оа]\w*\b", "sensual artistic"),
+    (r"\bexplicit\b", "sensual"),
+]
+
+_BRAND_RULES: List[Tuple[str, str]] = [
     (r"\bbatman\b", "a masked hero in a dark cape and tactical suit"),
     (r"\bб[еэ]т[мм]ен\w*", "герой в чёрном плаще и маске"),
     (r"\bбэтмэн\w*", "герой в чёрном плаще и маске"),
@@ -81,34 +100,30 @@ _OTHER_RULES: List[Tuple[str, str]] = [
     (r"\bмarvel\b", "стиль комиксов о супергероях"),
     (r"\bstar\s+wars\b", "sci-fi space adventure style"),
     (r"\bзв[её]здные\s+войны\b", "фантастический космический стиль"),
-    # Грубые / провокационные формулировки
     (r"\bпинает\s+под\s+зад\b", "игривая комичная сцена на поле"),
     (r"\bkicks?\s+(?:him\s+)?in\s+the\s+butt\b", "playful comedic scene"),
     (r"\bnsfw\b", ""),
-    (r"\bгол(?:ый|ая|ое|ую|ые|ых|ым|ой)\b", "в одежде"),
-    (r"\bnude\b", "clothed"),
-    (r"\bnaked\b", "clothed"),
 ]
 
-_SANITIZE_RULES: List[Tuple[str, str]] = [*_CELEBRITY_RULES, *_OTHER_RULES]
-
-_COMPILED_CELEBRITY: List[Tuple[re.Pattern[str], str]] = [
-    (re.compile(pattern, re.IGNORECASE | re.UNICODE), replacement)
-    for pattern, replacement in _CELEBRITY_RULES
-]
-_COMPILED_FULL: List[Tuple[re.Pattern[str], str]] = [
-    (re.compile(pattern, re.IGNORECASE | re.UNICODE), replacement)
-    for pattern, replacement in _SANITIZE_RULES
-]
+_SOFT_RULES: List[Tuple[str, str]] = [*_CELEBRITY_RULES, *_SOFT_NSFW_RULES]
+_FULL_RULES: List[Tuple[str, str]] = [*_SOFT_RULES, *_BRAND_RULES]
 
 
-def sanitize_prompt(prompt: str, *, mode: SanitizeMode = "full") -> dict:
+def _compile(rules: List[Tuple[str, str]]) -> List[Tuple[re.Pattern[str], str]]:
+    return [
+        (re.compile(pattern, re.IGNORECASE | re.UNICODE), replacement)
+        for pattern, replacement in rules
+    ]
+
+
+_COMPILED_CELEBRITY = _compile(_CELEBRITY_RULES)
+_COMPILED_SOFT = _compile(_SOFT_RULES)
+_COMPILED_FULL = _compile(_FULL_RULES)
+
+
+def sanitize_prompt(prompt: str, *, mode: SanitizeMode = "soft") -> dict:
     """
-    Заменяет известные триггер-слова на нейтральные описания.
-
-    mode:
-      - full — знаменитости + бренды + NSFW-слова
-      - celebrities — только имена → детальный lookalike (для пайплайна генерации)
+    Локальная автозамена. Default mode=soft для пайплайна генерации.
     """
     original = (prompt or "").strip()
     if not original:
@@ -119,7 +134,13 @@ def sanitize_prompt(prompt: str, *, mode: SanitizeMode = "full") -> dict:
             "replacements": [],
         }
 
-    rules = _COMPILED_CELEBRITY if mode == "celebrities" else _COMPILED_FULL
+    if mode == "celebrities":
+        rules = _COMPILED_CELEBRITY
+    elif mode == "full":
+        rules = _COMPILED_FULL
+    else:
+        rules = _COMPILED_SOFT
+
     text = original
     applied: List[str] = []
     for pattern, replacement in rules:

@@ -146,7 +146,7 @@ export default function ParamsModal({ item, onClose }) {
         {item.sanitized_prompt && item.sanitized_prompt !== item.prompt && (
           <div className="mb-3">
             <p className="mb-2">
-              <strong>После санитизации:</strong>
+              <strong>После автозамены (имена→lookalike, жёсткий NSFW→мягче):</strong>
             </p>
             <p className="small mb-0">{item.sanitized_prompt}</p>
           </div>
