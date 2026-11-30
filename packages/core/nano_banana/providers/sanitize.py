@@ -5,11 +5,47 @@
 from __future__ import annotations
 
 import re
-from typing import List, Tuple
+from typing import List, Literal, Tuple
 
-# (pattern, replacement) — порядок важен: более специфичные правила выше
-_SANITIZE_RULES: List[Tuple[str, str]] = [
-    # Реальные спортсмены / знаменитости
+SanitizeMode = Literal["full", "celebrities"]
+
+# Знаменитости → ДЕТАЛЬНЫЙ lookalike (лицо/волосы/возраст), НЕ «актриса/актёр».
+_CELEBRITY_RULES: List[Tuple[str, str]] = [
+    (
+        r"\btaylor\s+swift\b",
+        "young woman lookalike with long wavy blonde hair, blue eyes, heart-shaped face, "
+        "fair skin and a pop-star smile (do not name the celebrity)",
+    ),
+    (
+        r"\bтейлор\s+свифт\b",
+        "молодая женщина-lookalike с длинными светло-русыми волнистыми волосами, голубыми глазами, "
+        "овальным лицом, светлой кожей и фирменной улыбкой поп-звезды (имя знаменитости не писать)",
+    ),
+    (
+        r"\b(?:zendaya|зенда[яи])\b",
+        "young woman lookalike with long dark curly hair, warm brown skin, striking eyes "
+        "(do not name the celebrity)",
+    ),
+    (
+        r"\b(?:scarlett\s+johansson|скарлетт?\s+йоханссон)\b",
+        "young woman lookalike with plump lips, blonde hair, fair skin and soft features "
+        "(do not name the celebrity)",
+    ),
+    (
+        r"\b(?:sydney\s+sweeney|сидн[еи]\s+суин[ий])\b",
+        "young woman lookalike with blonde wavy hair, blue eyes and full lips "
+        "(do not name the celebrity)",
+    ),
+    (
+        r"\b(?:margot\s+robbie|марго\s+робби)\b",
+        "young woman lookalike with blonde hair, blue eyes and doll-like features "
+        "(do not name the celebrity)",
+    ),
+    (
+        r"\b(?:angela?\s+jolie|анджелина\s+джоли)\b",
+        "woman lookalike with long dark hair, high cheekbones and full lips "
+        "(do not name the celebrity)",
+    ),
     (r"\b(?:lionel\s+)?messi\b", "a famous football player in Argentina-style kit"),
     (r"\b(?:cristiano\s+)?ronaldo\b", "a famous football player in Portugal-style kit"),
     (r"\bмесси\b", "известный футболист в полосатой форме"),
@@ -24,6 +60,9 @@ _SANITIZE_RULES: List[Tuple[str, str]] = [
     (r"\bпутин\b", "мужчина в деловом костюме"),
     (r"\btrump\b", "a politician in a suit"),
     (r"\bтрамп\b", "политик в костюме"),
+]
+
+_OTHER_RULES: List[Tuple[str, str]] = [
     # Персонажи / бренды
     (r"\bbatman\b", "a masked hero in a dark cape and tactical suit"),
     (r"\bб[еэ]т[мм]ен\w*", "герой в чёрном плаще и маске"),
@@ -46,29 +85,30 @@ _SANITIZE_RULES: List[Tuple[str, str]] = [
     (r"\bпинает\s+под\s+зад\b", "игривая комичная сцена на поле"),
     (r"\bkicks?\s+(?:him\s+)?in\s+the\s+butt\b", "playful comedic scene"),
     (r"\bnsfw\b", ""),
-    (r"\bголый\b", "в одежде"),
-    (r"\bголая\b", "в одежде"),
+    (r"\bгол(?:ый|ая|ое|ую|ые|ых|ым|ой)\b", "в одежде"),
     (r"\bnude\b", "clothed"),
     (r"\bnaked\b", "clothed"),
 ]
 
-_COMPILED_RULES: List[Tuple[re.Pattern[str], str]] = [
+_SANITIZE_RULES: List[Tuple[str, str]] = [*_CELEBRITY_RULES, *_OTHER_RULES]
+
+_COMPILED_CELEBRITY: List[Tuple[re.Pattern[str], str]] = [
+    (re.compile(pattern, re.IGNORECASE | re.UNICODE), replacement)
+    for pattern, replacement in _CELEBRITY_RULES
+]
+_COMPILED_FULL: List[Tuple[re.Pattern[str], str]] = [
     (re.compile(pattern, re.IGNORECASE | re.UNICODE), replacement)
     for pattern, replacement in _SANITIZE_RULES
 ]
 
 
-def sanitize_prompt(prompt: str) -> dict:
+def sanitize_prompt(prompt: str, *, mode: SanitizeMode = "full") -> dict:
     """
     Заменяет известные триггер-слова на нейтральные описания.
 
-    Returns:
-        {
-            "prompt": str,           # текст для генерации
-            "original": str,
-            "changed": bool,
-            "replacements": list[str] # какие правила сработали (для лога/UI)
-        }
+    mode:
+      - full — знаменитости + бренды + NSFW-слова
+      - celebrities — только имена → детальный lookalike (для пайплайна генерации)
     """
     original = (prompt or "").strip()
     if not original:
@@ -79,9 +119,10 @@ def sanitize_prompt(prompt: str) -> dict:
             "replacements": [],
         }
 
+    rules = _COMPILED_CELEBRITY if mode == "celebrities" else _COMPILED_FULL
     text = original
     applied: List[str] = []
-    for pattern, replacement in _COMPILED_RULES:
+    for pattern, replacement in rules:
         new_text, count = pattern.subn(replacement, text)
         if count:
             applied.append(f"{pattern.pattern} → {replacement!r} ({count})")
