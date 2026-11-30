@@ -89,6 +89,20 @@ class TestPromptSanitize(unittest.TestCase):
         self.assertFalse(result["changed"])
         self.assertEqual(result["prompt"], text)
 
+    def test_taylor_lookalike_not_generic_actress(self):
+        from nano_banana.providers.sanitize import sanitize_prompt
+
+        result = sanitize_prompt("голую тейлор свифт", mode="celebrities")
+        self.assertTrue(result["changed"])
+        low = result["prompt"].lower()
+        self.assertNotIn("тейлор", low)
+        self.assertNotIn("свифт", low)
+        self.assertNotIn("актрис", low)
+        self.assertIn("волнист", low)
+        self.assertIn("голубыми", low)
+        # celebrities mode must NOT strip NSFW wording — GPT rewrite softens that
+        self.assertIn("голую", low)
+
 
 class TestGptSystemPromptSafety(unittest.TestCase):
     def test_sanitize_strips_controls_and_empty(self):

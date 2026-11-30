@@ -32,6 +32,7 @@ from nano_banana.providers.models import get_model_entry, get_provider_for_model
 from nano_banana.providers.moonez import BananalabService, SUPPORTED_BANANALAB_FRONTEND_MODELS
 from nano_banana.providers.openrouter import OpenRouterService
 from nano_banana.providers.replicate import ReplicateService
+from nano_banana.providers.sanitize import sanitize_prompt
 from nano_banana.queue.jobs import get_job_queue
 from nano_banana.storage.results import persist_generation_result
 from nano_banana.storage.s3 import MinioService
@@ -423,6 +424,22 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
             prompt_for_generation = request_data.get("prompt") or ""
             rewrite_requested = bool(request_data.get("rewrite_prompt"))
             enhance_requested = bool(request_data.get("enhance_prompt"))
+            # Local celebrity → detailed lookalike (not generic «актриса») before GPT/provider.
+            sanitized = sanitize_prompt(prompt_for_generation, mode="celebrities")
+            if sanitized.get("changed") and sanitized.get("prompt"):
+                if not generation.generation_metadata:
+                    generation.generation_metadata = {}
+                generation.generation_metadata.setdefault("original_prompt", prompt_for_generation)
+                generation.generation_metadata["sanitized_prompt"] = sanitized["prompt"]
+                generation.generation_metadata["sanitize_replacements"] = sanitized.get("replacements") or []
+                flag_modified(generation, "generation_metadata")
+                session.commit()
+                prompt_for_generation = sanitized["prompt"]
+                logger.info(
+                    "[GENERATION] %s celebrity sanitize applied (%s rules)",
+                    generation_id,
+                    len(sanitized.get("replacements") or []),
+                )
             _init_gpt_prompt_metadata(
                 generation,
                 session,
