@@ -205,6 +205,7 @@ def _user_gpt_settings(session, user_id: Optional[int]) -> dict:
         "rewrite_temperature": None,
         "enhance_max_tokens": None,
         "rewrite_max_tokens": None,
+        "chat_model": None,
     }
     if not user_id:
         return out
@@ -217,6 +218,7 @@ def _user_gpt_settings(session, user_id: Optional[int]) -> dict:
     out["rewrite_temperature"] = getattr(row, "gpt_rewrite_temperature", None)
     out["enhance_max_tokens"] = getattr(row, "gpt_enhance_max_tokens", None)
     out["rewrite_max_tokens"] = getattr(row, "gpt_rewrite_max_tokens", None)
+    out["chat_model"] = (getattr(row, "gpt_chat_model", None) or "").strip() or None
     return out
 
 
@@ -245,6 +247,7 @@ def _try_upfront_gpt_enhance(
         reference_count=reference_count,
         temperature=gpt["enhance_temperature"],
         max_tokens=gpt["enhance_max_tokens"],
+        model=gpt["chat_model"],
     )
     if rewrite_result.get("success") and rewrite_result.get("prompt"):
         enhanced = str(rewrite_result["prompt"]).strip()
@@ -300,6 +303,7 @@ def _try_policy_gpt_rewrite(
         reference_count=reference_count,
         temperature=gpt["rewrite_temperature"],
         max_tokens=gpt["rewrite_max_tokens"],
+        model=gpt["chat_model"],
     )
     if rewrite_result.get("success") and rewrite_result.get("prompt"):
         attempts.append(

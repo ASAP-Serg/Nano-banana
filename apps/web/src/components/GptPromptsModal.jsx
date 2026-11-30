@@ -32,6 +32,9 @@ export default function GptPromptsModal({ onClose }) {
   const [rewriteTempDefault, setRewriteTempDefault] = useState(0.35);
   const [enhanceTokensDefault, setEnhanceTokensDefault] = useState(500);
   const [rewriteTokensDefault, setRewriteTokensDefault] = useState(600);
+  const [chatModel, setChatModel] = useState("openai/gpt-4o-mini");
+  const [chatModelDefault, setChatModelDefault] = useState("openai/gpt-4o-mini");
+  const [chatModelChoices, setChatModelChoices] = useState(["openai/gpt-4o-mini", "openai/gpt-4o"]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -50,6 +53,13 @@ export default function GptPromptsModal({ onClose }) {
     setRewriteTempDefault(clampTemp(data.rewrite_temperature_default ?? 0.35));
     setEnhanceTokensDefault(clampTokens(data.enhance_max_tokens_default ?? 500));
     setRewriteTokensDefault(clampTokens(data.rewrite_max_tokens_default ?? 600));
+    const choices = Array.isArray(data.chat_model_choices) && data.chat_model_choices.length
+      ? data.chat_model_choices
+      : ["openai/gpt-4o-mini", "openai/gpt-4o"];
+    setChatModelChoices(choices);
+    const defModel = data.chat_model_default || "openai/gpt-4o-mini";
+    setChatModelDefault(defModel);
+    setChatModel(data.chat_model || defModel);
   }
 
   useEffect(() => {
@@ -82,6 +92,7 @@ export default function GptPromptsModal({ onClose }) {
         rewrite_temperature: clampTemp(rewriteTemp),
         enhance_max_tokens: clampTokens(enhanceTokens),
         rewrite_max_tokens: clampTokens(rewriteTokens),
+        chat_model: chatModel,
       });
       applyPayload(data);
       toast("Настройки GPT сохранены — только для вашего аккаунта");
@@ -99,6 +110,7 @@ export default function GptPromptsModal({ onClose }) {
         reset_enhance: true,
         reset_rewrite: true,
         reset_knobs: true,
+        reset_model: true,
       });
       applyPayload(data);
       toast("Сброшено к стандартным промптам и параметрам");
@@ -113,12 +125,33 @@ export default function GptPromptsModal({ onClose }) {
     <Modal title="Настройки GPT (личные)" onClose={onClose} wide>
       <p className="small text-muted mb-3">
         Инструкции и параметры чата для галочек «автоулучшение» / «при блокировках». Только ваш аккаунт.
-        Ниже температура: ниже = стабильнее и ближе к тексту; выше = свободнее перефразирует.
+        Модель — кто переписывает текст (не модель картинки). Температура ниже = ближе к исходному тексту.
       </p>
       {loading ? (
         <p className="small text-muted">Загрузка…</p>
       ) : (
         <form onSubmit={save}>
+          <div className="mb-3">
+            <label className="form-label mb-1">Chat-модель для улучшения / переписи</label>
+            <select
+              className="form-select"
+              value={chatModel}
+              onChange={(e) => setChatModel(e.target.value)}
+              disabled={busy}
+            >
+              {chatModelChoices.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                  {id === chatModelDefault ? " (дефолт сервера)" : ""}
+                </option>
+              ))}
+            </select>
+            <div className="form-text">
+              Сейчас на сервере по умолчанию часто стоит <code>gpt-4o-mini</code> — дёшево, но тупее на
+              неоднозначных фразах. Для аккуратности попробуй <code>openai/gpt-4o</code> или{" "}
+              <code>openai/gpt-4.1</code>.
+            </div>
+          </div>
           <div className="mb-3">
             <div className="d-flex justify-content-between align-items-baseline gap-2">
               <label className="form-label mb-1">Улучшение промпта</label>

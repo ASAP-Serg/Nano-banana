@@ -332,6 +332,9 @@ class UserGptPromptsResponse(BaseModel):
     rewrite_temperature_default: float
     enhance_max_tokens_default: int
     rewrite_max_tokens_default: int
+    chat_model: Optional[str] = None
+    chat_model_default: str
+    chat_model_choices: List[str] = []
 
 
 class UserGptPromptsUpdate(BaseModel):
@@ -343,9 +346,11 @@ class UserGptPromptsUpdate(BaseModel):
     rewrite_temperature: Optional[float] = None
     enhance_max_tokens: Optional[int] = None
     rewrite_max_tokens: Optional[int] = None
+    chat_model: Optional[str] = None
     reset_enhance: bool = False
     reset_rewrite: bool = False
     reset_knobs: bool = False
+    reset_model: bool = False
 
     @field_validator("enhance_system", "rewrite_system")
     @classmethod
