@@ -146,7 +146,13 @@ export default function ParamsModal({ item, onClose }) {
         {item.sanitized_prompt && item.sanitized_prompt !== item.prompt && (
           <div className="mb-3">
             <p className="mb-2">
-              <strong>После автозамены (имена→lookalike, жёсткий NSFW→мягче):</strong>
+              <strong>
+                {item.sanitize_stage === "nsfw_only"
+                  ? "Попытка 2: смягчили только NSFW (имя оставили):"
+                  : item.sanitize_stage === "soft_lookalike"
+                    ? "Повтор: локальный lookalike + soft NSFW:"
+                    : "После автозамены (на повторе при блоке):"}
+              </strong>
             </p>
             <p className="small mb-0">{item.sanitized_prompt}</p>
           </div>

@@ -56,7 +56,14 @@ def _hide_mosaic_prompt(data: dict, metadata: dict, user: TokenPayload) -> dict:
         return data
     data["prompt"] = _mosaic_label(data.get("mosaic_kind"))
     data["negative_prompt"] = None
-    for key in ("original_prompt", "sanitized_prompt", "rewritten_prompt", "sanitize_replacements"):
+    for key in (
+        "original_prompt",
+        "sanitized_prompt",
+        "sanitize_replacements",
+        "sanitize_stage",
+        "policy_retry_stage",
+        "rewritten_prompt",
+    ):
         data[key] = None
     return data
 
