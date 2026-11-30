@@ -423,8 +423,9 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
             if provider == "bananalab" and model_name not in SUPPORTED_BANANALAB_FRONTEND_MODELS:
                 logger.warning("[GENERATION] unsupported Moonez model '%s' ignored by API", model_name)
 
-            # Progressive retry: attempt #1 = user prompt as-written (keep celebrity names).
-            # On policy block (if rewrite checkbox): nsfw_only → then GPT/lookalike.
+            # rewrite checkbox: soft-NSFW prepass before attempt #1 (keep celebrity names),
+            # then on hard policy error → nsfw retry / GPT lookalike ladder.
+            # enhance checkbox: same NSFW prepass + always GPT enhance.
             prompt_for_generation = request_data.get("prompt") or ""
             rewrite_requested = bool(request_data.get("rewrite_prompt"))
             enhance_requested = bool(request_data.get("enhance_prompt"))
@@ -455,8 +456,9 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                 _fail(generation, session, "Не удалось прочитать референс.")
                 return
 
-            if enhance_requested:
-                # Always soften hard NSFW locally first (keep celebrity names), then GPT enhance.
+            if enhance_requested or rewrite_requested:
+                # Soft NSFW before first send — fights silent Moonez "clothed success".
+                # Celebrity names stay (nsfw_only). Skip if nothing matched.
                 pre = sanitize_prompt(prompt_for_generation, mode="nsfw_only")
                 if pre.get("changed") and pre.get("prompt"):
                     if not generation.generation_metadata:
@@ -469,15 +471,20 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                     )
                     generation.generation_metadata["sanitized_prompt"] = pre["prompt"]
                     generation.generation_metadata["sanitize_replacements"] = pre.get("replacements") or []
-                    generation.generation_metadata["sanitize_stage"] = "nsfw_only_enhance"
+                    generation.generation_metadata["sanitize_stage"] = (
+                        "nsfw_only_enhance" if enhance_requested else "nsfw_only_rewrite_prepass"
+                    )
                     flag_modified(generation, "generation_metadata")
                     session.commit()
                     prompt_for_generation = str(pre["prompt"]).strip()
                     logger.info(
-                        "[GENERATION] %s enhance prepass nsfw_only (%s rules)",
+                        "[GENERATION] %s %s prepass nsfw_only (%s rules)",
                         generation_id,
+                        "enhance" if enhance_requested else "rewrite",
                         len(pre.get("replacements") or []),
                     )
+
+            if enhance_requested:
                 enhanced = _try_upfront_gpt_enhance(
                     generation,
                     session,

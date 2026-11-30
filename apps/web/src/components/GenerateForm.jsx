@@ -638,7 +638,9 @@ const GenerateForm = forwardRef(function GenerateForm({
             <label className="form-label form-check-label" htmlFor="rewrite">
               GPT: автоулучшение при блокировках
             </label>
-            <div className="form-text">Если фильтр отклонит запрос — смягчит жёсткие места и повторит.</div>
+            <div className="form-text">
+              Сразу смягчит жёсткий NSFW (имя оставит). При явном бане — ещё GPT lookalike и повтор.
+            </div>
           </div>
           {user ? (
             <div className="mb-3">
