@@ -620,7 +620,9 @@ const GenerateForm = forwardRef(function GenerateForm({
             <label className="form-label form-check-label" htmlFor="enhance">
               GPT: автоулучшение промпта
             </label>
-            <div className="form-text">Сделает описание понятнее для генеративной модели (детали, свет, стиль).</div>
+            <div className="form-text">
+              Всегда до генерации: смягчит жёсткий NSFW (имя знаменитости оставит) и прогонит GPT — не только при бане.
+            </div>
           </div>
           <div className="form-check mb-2">
             <input

@@ -456,6 +456,28 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                 return
 
             if enhance_requested:
+                # Always soften hard NSFW locally first (keep celebrity names), then GPT enhance.
+                pre = sanitize_prompt(prompt_for_generation, mode="nsfw_only")
+                if pre.get("changed") and pre.get("prompt"):
+                    if not generation.generation_metadata:
+                        generation.generation_metadata = {}
+                    generation.generation_metadata.setdefault(
+                        "original_prompt",
+                        generation.generation_metadata.get("original_prompt")
+                        or request_data.get("prompt")
+                        or prompt_for_generation,
+                    )
+                    generation.generation_metadata["sanitized_prompt"] = pre["prompt"]
+                    generation.generation_metadata["sanitize_replacements"] = pre.get("replacements") or []
+                    generation.generation_metadata["sanitize_stage"] = "nsfw_only_enhance"
+                    flag_modified(generation, "generation_metadata")
+                    session.commit()
+                    prompt_for_generation = str(pre["prompt"]).strip()
+                    logger.info(
+                        "[GENERATION] %s enhance prepass nsfw_only (%s rules)",
+                        generation_id,
+                        len(pre.get("replacements") or []),
+                    )
                 enhanced = _try_upfront_gpt_enhance(
                     generation,
                     session,
@@ -472,7 +494,7 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                     )
                 else:
                     logger.warning(
-                        "[GENERATION] %s enhance skipped/failed — using original prompt",
+                        "[GENERATION] %s enhance GPT skipped/failed — using prepass/original",
                         generation_id,
                     )
 
