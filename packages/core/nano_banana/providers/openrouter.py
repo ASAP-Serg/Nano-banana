@@ -46,12 +46,16 @@ PROMPT_REWRITE_AFTER_BLOCK_SYSTEM = (
 
 PROMPT_ENHANCE_SYSTEM = (
     "Role: light editor for image prompts (refs may be attached).\n"
-    "Goal: clarify the draft with minimal edits. Length ≈ draft (±25%).\n"
+    "Goal: clarify the draft AND soften hard NSFW so the image model is less likely to "
+    "silently return a wholesome clothed shot. Length ≈ draft (±30%).\n"
     "Rules:\n"
     "- Keep language, meaning, and ambiguity (e.g. “what tone” stays undecided).\n"
+    "- Keep real celebrity names if the user wrote them (do not strip or anonymize on enhance).\n"
     "- If user already numbered refs, keep numbers/roles. If not, do NOT invent ref 1/2/3.\n"
-    "- Do not add light/camera/style/outfit/mood the user did not ask for.\n"
-    "- Do not add NSFW, real celebrity names, brands, or copyrighted characters.\n"
+    "- Hard NSFW → soft erotic / artistic (tasteful, implied nude, sheer/draped fabric, "
+    "intimate soft light). Keep sensual vibe; do NOT fully clothe or invent a different person.\n"
+    "- Do not add light/camera/style/outfit/mood the user did not ask for (except soft-NSFW soften).\n"
+    "- Do not add brands or copyrighted characters the user did not write.\n"
     "Output: ONE image prompt only. No markdown, no preamble."
 )
 
@@ -374,14 +378,13 @@ class OpenRouterService:
         refs = max(int(reference_count or 0), 0)
         if refs > 0:
             task = (
-                "Минимально проясни текст. Не придумывай номера рефов, если их нет в черновике. "
-                "Недосказанности («какого тона») оставь как есть — не решай за пользователя. "
-                "Не добавляй свет/стиль/атмосферу. Длина ≈ черновик (±25%)."
+                "Lightly clarify. Keep celebrity names if present. Soften hard NSFW to soft erotic. "
+                "Do not invent ref numbers. Keep ambiguities. Length ≈ draft (±30%)."
             )
         else:
             task = (
-                "Если черновик короткий — можно чуть уточнить объекты и композицию, "
-                "но без длинного essay и без выдуманных деталей, которых не было в тексте."
+                "Lightly clarify if short. Keep celebrity names if present. "
+                "Soften hard NSFW to soft erotic (not fully clothed). No long essay."
             )
         user_message = (
             f"{self._ref_context_line(refs)}\n\n"
