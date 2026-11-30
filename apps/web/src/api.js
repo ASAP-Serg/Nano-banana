@@ -105,6 +105,8 @@ export const api = {
   getKeys: () => request("/users/api-key"),
   setKey: (api_key, provider) => request("/users/api-key", { method: "PUT", body: { api_key, provider } }),
   deleteKeys: () => request("/users/api-key", { method: "DELETE" }),
+  getGptPrompts: () => request("/users/gpt-prompts"),
+  saveGptPrompts: (body) => request("/users/gpt-prompts", { method: "PUT", body }),
   adminUsers: (params = {}) => {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {

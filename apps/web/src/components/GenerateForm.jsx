@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ASPECTS, GROUP_LABELS, PROVIDER_BADGE, fileToDataUrl, toast } from "../toast.js";
+import GptPromptsModal from "./GptPromptsModal.jsx";
 
 const GROUP_ORDER = ["bananalab", "replicate", "openrouter"];
 
@@ -79,6 +80,7 @@ const GenerateForm = forwardRef(function GenerateForm({
   const [negative, setNegative] = useState("");
   const [rewrite, setRewrite] = useState(() => localStorage.getItem("nb_rewrite") === "1");
   const [enhance, setEnhance] = useState(() => localStorage.getItem("nb_enhance") === "1");
+  const [showGptPrompts, setShowGptPrompts] = useState(false);
   const [resolution, setResolution] = useState("1K");
   const [aspect, setAspect] = useState("1:1");
   const [aspectOpen, setAspectOpen] = useState(false);
@@ -620,7 +622,7 @@ const GenerateForm = forwardRef(function GenerateForm({
             </label>
             <div className="form-text">Сделает описание понятнее для генеративной модели (детали, свет, стиль).</div>
           </div>
-          <div className="form-check mb-3">
+          <div className="form-check mb-2">
             <input
               className="form-check-input"
               type="checkbox"
@@ -636,6 +638,18 @@ const GenerateForm = forwardRef(function GenerateForm({
             </label>
             <div className="form-text">Если фильтр отклонит запрос — смягчит жёсткие места и повторит.</div>
           </div>
+          {user ? (
+            <div className="mb-3">
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                onClick={() => setShowGptPrompts(true)}
+              >
+                Настроить промпты GPT…
+              </button>
+              <div className="form-text">Личные инструкции для улучшения / переписи — только ваш аккаунт.</div>
+            </div>
+          ) : null}
           <div className="mb-3">
             <label className="form-label">Негативный промпт</label>
             <textarea
@@ -719,6 +733,7 @@ const GenerateForm = forwardRef(function GenerateForm({
           </button>
         </form>
       </div>
+      {showGptPrompts ? <GptPromptsModal onClose={() => setShowGptPrompts(false)} /> : null}
     </div>
   );
 });

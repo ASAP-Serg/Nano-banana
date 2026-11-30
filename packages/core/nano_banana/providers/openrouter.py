@@ -11,6 +11,7 @@ import requests
 
 from nano_banana.config import settings
 from nano_banana.generation.cost import extract_openrouter_chat_cost_usd
+from nano_banana.providers.gpt_prompt_safety import resolve_system_prompt
 from nano_banana.providers.models import get_model_entry, openrouter_slug
 
 logger = logging.getLogger(__name__)
@@ -233,6 +234,7 @@ class OpenRouterService:
         *,
         attempt: int = 1,
         original_prompt: Optional[str] = None,
+        system_prompt: Optional[str] = None,
     ) -> Dict[str, Any]:
         """GPT-переписывание после отказа фильтра; пробует несколько chat-моделей.
 
@@ -244,6 +246,7 @@ class OpenRouterService:
         if not text:
             return {"success": False, "error": "Пустой промпт"}
 
+        system = resolve_system_prompt(system_prompt, PROMPT_REWRITE_AFTER_BLOCK_SYSTEM)
         n = max(int(attempt or 1), 1)
         orig = (original_prompt or "").strip()
         if n <= 1:
@@ -269,7 +272,7 @@ class OpenRouterService:
         )
         last_error = "Не удалось переписать промпт"
         for model in self._rewrite_model_ids():
-            result = self._chat_rewrite(PROMPT_REWRITE_AFTER_BLOCK_SYSTEM, user_message, model)
+            result = self._chat_rewrite(system, user_message, model)
             if result.get("success") and result.get("prompt"):
                 logger.info(
                     "[OPENROUTER] policy rewrite attempt=%s model=%s | in_chars=%s out_chars=%s",
@@ -284,19 +287,20 @@ class OpenRouterService:
 
         return {"success": False, "error": last_error}
 
-    def enhance_prompt(self, prompt: str) -> Dict[str, Any]:
+    def enhance_prompt(self, prompt: str, *, system_prompt: Optional[str] = None) -> Dict[str, Any]:
         """Разворачивает короткий/ленивый промпт до генерации."""
         text = (prompt or "").strip()
         if not text:
             return {"success": False, "error": "Пустой промпт"}
 
+        system = resolve_system_prompt(system_prompt, PROMPT_ENHANCE_SYSTEM)
         user_message = (
             f"Черновик промпта пользователя:\n{text}\n\n"
             "Сделай из него полноценный image prompt."
         )
         last_error = "Не удалось улучшить промпт"
         for model in self._rewrite_model_ids():
-            result = self._chat_rewrite(PROMPT_ENHANCE_SYSTEM, user_message, model)
+            result = self._chat_rewrite(system, user_message, model)
             if result.get("success") and result.get("prompt"):
                 logger.info(
                     "[OPENROUTER] enhance model=%s | original_chars=%s enhanced_chars=%s",
@@ -310,9 +314,9 @@ class OpenRouterService:
 
         return {"success": False, "error": last_error}
 
-    def rewrite_prompt(self, prompt: str) -> Dict[str, Any]:
+    def rewrite_prompt(self, prompt: str, *, system_prompt: Optional[str] = None) -> Dict[str, Any]:
         """Alias: upfront enhance (совместимость)."""
-        return self.enhance_prompt(prompt)
+        return self.enhance_prompt(prompt, system_prompt=system_prompt)
 
     @staticmethod
     def _extract_error(response: requests.Response) -> str:

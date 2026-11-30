@@ -90,6 +90,34 @@ class TestPromptSanitize(unittest.TestCase):
         self.assertEqual(result["prompt"], text)
 
 
+class TestGptSystemPromptSafety(unittest.TestCase):
+    def test_sanitize_strips_controls_and_empty(self):
+        from nano_banana.providers.gpt_prompt_safety import sanitize_gpt_system_prompt
+
+        self.assertIsNone(sanitize_gpt_system_prompt("   "))
+        self.assertIsNone(sanitize_gpt_system_prompt(None))
+        cleaned = sanitize_gpt_system_prompt("Обычный system prompt для улучшения\x00\x01 текста")
+        self.assertNotIn("\x00", cleaned)
+        self.assertIn("улучшения", cleaned)
+
+    def test_sanitize_rejects_too_short(self):
+        from nano_banana.providers.gpt_prompt_safety import sanitize_gpt_system_prompt
+
+        with self.assertRaises(ValueError):
+            sanitize_gpt_system_prompt("коротко")
+
+    def test_resolve_appends_guard_only_for_custom(self):
+        from nano_banana.providers.gpt_prompt_safety import CUSTOM_SYSTEM_GUARD, resolve_system_prompt
+
+        default = "DEFAULT SYSTEM"
+        self.assertEqual(resolve_system_prompt(None, default), default)
+        self.assertEqual(resolve_system_prompt("  ", default), default)
+        custom = resolve_system_prompt("Мой кастомный system prompt длинный", default)
+        self.assertTrue(custom.startswith("Мой кастомный"))
+        self.assertIn(CUSTOM_SYSTEM_GUARD.strip(), custom)
+        self.assertNotIn(CUSTOM_SYSTEM_GUARD, default)
+
+
 class TestPrompt(unittest.TestCase):
     def test_text_to_image_prefix(self):
         p = enhance_prompt_for_image_generation("red apple", None, 0)

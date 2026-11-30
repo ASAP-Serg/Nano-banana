@@ -26,6 +26,9 @@ class User(Base):
     token_version = Column(Integer, default=0, nullable=False)  # bump → все JWT этого юзера мертвы
     google_sub = Column(String, unique=True, index=True, nullable=True)
     email_verified = Column(Boolean, default=False)
+    # Per-user OpenRouter system prompts (null = built-in defaults)
+    gpt_enhance_system = Column(Text, nullable=True)
+    gpt_rewrite_system = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, onupdate=datetime.utcnow)
     last_login = Column(DateTime, nullable=True)
