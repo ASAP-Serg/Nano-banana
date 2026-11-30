@@ -424,8 +424,9 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
             prompt_for_generation = request_data.get("prompt") or ""
             rewrite_requested = bool(request_data.get("rewrite_prompt"))
             enhance_requested = bool(request_data.get("enhance_prompt"))
-            # Local celebrity → detailed lookalike (not generic «актриса») before GPT/provider.
-            sanitized = sanitize_prompt(prompt_for_generation, mode="celebrities")
+            # Local soft pass: celebrity → detailed lookalike + hard NSFW → soft erotic
+            # (NOT fully clothed). Image-model safety may still clamp further.
+            sanitized = sanitize_prompt(prompt_for_generation, mode="soft")
             if sanitized.get("changed") and sanitized.get("prompt"):
                 if not generation.generation_metadata:
                     generation.generation_metadata = {}
@@ -436,7 +437,7 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                 session.commit()
                 prompt_for_generation = sanitized["prompt"]
                 logger.info(
-                    "[GENERATION] %s celebrity sanitize applied (%s rules)",
+                    "[GENERATION] %s soft sanitize applied (%s rules)",
                     generation_id,
                     len(sanitized.get("replacements") or []),
                 )

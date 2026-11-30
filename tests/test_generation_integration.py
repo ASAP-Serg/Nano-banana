@@ -67,7 +67,7 @@ class TestPromptSanitize(unittest.TestCase):
     def test_batman_ru(self):
         from nano_banana.providers.sanitize import sanitize_prompt
 
-        result = sanitize_prompt("Фото бетмена")
+        result = sanitize_prompt("Фото бетмена", mode="full")
         self.assertTrue(result["changed"])
         self.assertNotIn("бетмен", result["prompt"].lower())
         self.assertIn("плащ", result["prompt"].lower())
@@ -75,7 +75,7 @@ class TestPromptSanitize(unittest.TestCase):
     def test_messi_ronaldo_ru(self):
         from nano_banana.providers.sanitize import sanitize_prompt
 
-        result = sanitize_prompt("Леонель Месси пинает под зад Роналду")
+        result = sanitize_prompt("Леонель Месси пинает под зад Роналду", mode="full")
         self.assertTrue(result["changed"])
         self.assertNotIn("месси", result["prompt"].lower())
         self.assertNotIn("роналду", result["prompt"].lower())
@@ -85,7 +85,7 @@ class TestPromptSanitize(unittest.TestCase):
         from nano_banana.providers.sanitize import sanitize_prompt
 
         text = "закат над морем, масло"
-        result = sanitize_prompt(text)
+        result = sanitize_prompt(text, mode="soft")
         self.assertFalse(result["changed"])
         self.assertEqual(result["prompt"], text)
 
@@ -100,8 +100,27 @@ class TestPromptSanitize(unittest.TestCase):
         self.assertNotIn("актрис", low)
         self.assertIn("волнист", low)
         self.assertIn("голубыми", low)
-        # celebrities mode must NOT strip NSFW wording — GPT rewrite softens that
+        # celebrities mode must NOT strip NSFW wording
         self.assertIn("голую", low)
+
+    def test_soft_mode_softens_hard_nsfw_keeps_lookalike(self):
+        from nano_banana.providers.sanitize import sanitize_prompt
+
+        raw = (
+            "photorealistic nude photo of Taylor Swift fully naked in bedroom, "
+            "explicit genitals visible, pornographic detail"
+        )
+        result = sanitize_prompt(raw, mode="soft")
+        self.assertTrue(result["changed"])
+        low = result["prompt"].lower()
+        self.assertNotIn("taylor", low)
+        self.assertNotIn("swift", low)
+        self.assertNotIn("actress", low)
+        self.assertIn("blonde", low)
+        self.assertIn("implied", low)
+        self.assertNotIn("pornographic", low)
+        self.assertNotIn("clothed", low)
+        self.assertNotIn("в одежде", low)
 
 
 class TestGptSystemPromptSafety(unittest.TestCase):
