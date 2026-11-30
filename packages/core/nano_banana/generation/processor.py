@@ -196,19 +196,33 @@ def _add_gpt_rewrite_cost(generation, rewrite_result: dict) -> None:
     generation.generation_metadata["gpt_rewrite_cost_usd"] = round(prev + amount, 8)
 
 
-def _user_gpt_system_prompts(session, user_id: Optional[int]) -> tuple[Optional[str], Optional[str]]:
-    """Return (enhance_system, rewrite_system); None means use built-in default."""
+def _user_gpt_settings(session, user_id: Optional[int]) -> dict:
+    """Per-user GPT system prompts + chat knobs (None/missing → OpenRouter defaults)."""
+    out = {
+        "enhance_system": None,
+        "rewrite_system": None,
+        "enhance_temperature": None,
+        "rewrite_temperature": None,
+        "enhance_max_tokens": None,
+        "rewrite_max_tokens": None,
+    }
     if not user_id:
-        return None, None
+        return out
     row = session.query(User).filter(User.id == user_id).first()
     if not row:
-        return None, None
-    enhance = (getattr(row, "gpt_enhance_system", None) or "").strip() or None
-    rewrite = (getattr(row, "gpt_rewrite_system", None) or "").strip() or None
-    return enhance, rewrite
+        return out
+    out["enhance_system"] = (getattr(row, "gpt_enhance_system", None) or "").strip() or None
+    out["rewrite_system"] = (getattr(row, "gpt_rewrite_system", None) or "").strip() or None
+    out["enhance_temperature"] = getattr(row, "gpt_enhance_temperature", None)
+    out["rewrite_temperature"] = getattr(row, "gpt_rewrite_temperature", None)
+    out["enhance_max_tokens"] = getattr(row, "gpt_enhance_max_tokens", None)
+    out["rewrite_max_tokens"] = getattr(row, "gpt_rewrite_max_tokens", None)
+    return out
 
 
-def _try_upfront_gpt_enhance(generation, session, prompt: str, keys: dict) -> Optional[str]:
+def _try_upfront_gpt_enhance(
+    generation, session, prompt: str, keys: dict, *, reference_count: int = 0
+) -> Optional[str]:
     openrouter_key = keys.get("openrouter")
     if not openrouter_key:
         if not generation.generation_metadata:
@@ -224,15 +238,19 @@ def _try_upfront_gpt_enhance(generation, session, prompt: str, keys: dict) -> Op
     generation.generation_metadata["status_detail"] = "GPT улучшает промпт…"
     flag_modified(generation, "generation_metadata")
     session.commit()
-    enhance_system, _ = _user_gpt_system_prompts(session, generation.user_id)
+    gpt = _user_gpt_settings(session, generation.user_id)
     rewrite_result = OpenRouterService(api_key=openrouter_key).enhance_prompt(
-        prompt, system_prompt=enhance_system
+        prompt,
+        system_prompt=gpt["enhance_system"],
+        reference_count=reference_count,
+        temperature=gpt["enhance_temperature"],
+        max_tokens=gpt["enhance_max_tokens"],
     )
     if rewrite_result.get("success") and rewrite_result.get("prompt"):
         enhanced = str(rewrite_result["prompt"]).strip()
         generation.generation_metadata["rewritten_prompt"] = enhanced
         generation.generation_metadata["rewrite_model"] = rewrite_result.get("model")
-        if enhance_system:
+        if gpt["enhance_system"]:
             generation.generation_metadata["gpt_enhance_custom"] = True
         _add_gpt_rewrite_cost(generation, rewrite_result)
         generation.generation_metadata.pop("rewrite_error", None)
@@ -252,7 +270,16 @@ def _try_upfront_gpt_enhance(generation, session, prompt: str, keys: dict) -> Op
     return None
 
 
-def _try_policy_gpt_rewrite(generation, session, generation_id: int, prompt: str, block_reason: str, keys: dict) -> Optional[str]:
+def _try_policy_gpt_rewrite(
+    generation,
+    session,
+    generation_id: int,
+    prompt: str,
+    block_reason: str,
+    keys: dict,
+    *,
+    reference_count: int = 0,
+) -> Optional[str]:
     openrouter_key = keys.get("openrouter")
     if not openrouter_key:
         return None
@@ -263,13 +290,16 @@ def _try_policy_gpt_rewrite(generation, session, generation_id: int, prompt: str
     original_prompt = str(
         generation.generation_metadata.get("original_prompt") or generation.prompt or prompt or ""
     )
-    _, rewrite_system = _user_gpt_system_prompts(session, generation.user_id)
+    gpt = _user_gpt_settings(session, generation.user_id)
     rewrite_result = OpenRouterService(api_key=openrouter_key).rewrite_prompt_after_block(
         prompt,
         block_reason,
         attempt=attempt_n,
         original_prompt=original_prompt,
-        system_prompt=rewrite_system,
+        system_prompt=gpt["rewrite_system"],
+        reference_count=reference_count,
+        temperature=gpt["rewrite_temperature"],
+        max_tokens=gpt["rewrite_max_tokens"],
     )
     if rewrite_result.get("success") and rewrite_result.get("prompt"):
         attempts.append(
@@ -284,7 +314,7 @@ def _try_policy_gpt_rewrite(generation, session, generation_id: int, prompt: str
         generation.generation_metadata["policy_gpt_attempts"] = attempts
         generation.generation_metadata["rewritten_prompt"] = rewrite_result.get("prompt")
         generation.generation_metadata["rewrite_model"] = rewrite_result.get("model")
-        if rewrite_system:
+        if gpt["rewrite_system"]:
             generation.generation_metadata["gpt_rewrite_custom"] = True
         _add_gpt_rewrite_cost(generation, rewrite_result)
         generation.generation_metadata.pop("rewrite_error", None)
@@ -418,7 +448,11 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
 
             if enhance_requested:
                 enhanced = _try_upfront_gpt_enhance(
-                    generation, session, prompt_for_generation, keys
+                    generation,
+                    session,
+                    prompt_for_generation,
+                    keys,
+                    reference_count=len(provider_refs or []),
                 )
                 if enhanced and enhanced.strip() and enhanced.strip() != prompt_for_generation.strip():
                     prompt_for_generation = enhanced
@@ -513,7 +547,13 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                         (last_raw_error or "")[:200],
                     )
                     new_prompt = _try_policy_gpt_rewrite(
-                        generation, session, generation_id, prompt_for_generation, error_message, keys
+                        generation,
+                        session,
+                        generation_id,
+                        prompt_for_generation,
+                        error_message,
+                        keys,
+                        reference_count=len(provider_refs or []),
                     )
                     if new_prompt and new_prompt.strip() != prompt_for_generation.strip():
                         prompt_for_generation = new_prompt

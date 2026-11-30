@@ -10,7 +10,16 @@ from nano_banana.db.models import User
 from nano_banana.db.session import db_service
 from nano_banana.generation.keys import dump_user_api_keys, parse_stored_keys
 from nano_banana.providers.detect import infer_image_api_provider
-from nano_banana.providers.gpt_prompt_safety import sanitize_gpt_system_prompt
+from nano_banana.providers.gpt_prompt_safety import (
+    DEFAULT_ENHANCE_MAX_TOKENS,
+    DEFAULT_ENHANCE_TEMPERATURE,
+    DEFAULT_REWRITE_MAX_TOKENS,
+    DEFAULT_REWRITE_TEMPERATURE,
+    effective_chat_knobs,
+    normalize_max_tokens_for_store,
+    normalize_temperature_for_store,
+    sanitize_gpt_system_prompt,
+)
 from nano_banana.providers.openrouter import PROMPT_ENHANCE_SYSTEM, PROMPT_REWRITE_AFTER_BLOCK_SYSTEM
 from nano_banana.rate_limit import check_rate_limit, client_ip_from_request
 from nano_banana.schemas import (
@@ -29,6 +38,12 @@ _EMPTY = {"replicate": "", "bananalab": "", "openrouter": ""}
 def _gpt_prompts_response(db_user: User) -> UserGptPromptsResponse:
     enhance = (db_user.gpt_enhance_system or "").strip() or None
     rewrite = (db_user.gpt_rewrite_system or "").strip() or None
+    enh_t, rew_t, enh_m, rew_m = effective_chat_knobs(
+        enhance_temperature=getattr(db_user, "gpt_enhance_temperature", None),
+        rewrite_temperature=getattr(db_user, "gpt_rewrite_temperature", None),
+        enhance_max_tokens=getattr(db_user, "gpt_enhance_max_tokens", None),
+        rewrite_max_tokens=getattr(db_user, "gpt_rewrite_max_tokens", None),
+    )
     return UserGptPromptsResponse(
         enhance_system=enhance,
         rewrite_system=rewrite,
@@ -36,6 +51,14 @@ def _gpt_prompts_response(db_user: User) -> UserGptPromptsResponse:
         rewrite_default=PROMPT_REWRITE_AFTER_BLOCK_SYSTEM,
         enhance_is_custom=bool(enhance),
         rewrite_is_custom=bool(rewrite),
+        enhance_temperature=enh_t,
+        rewrite_temperature=rew_t,
+        enhance_max_tokens=enh_m,
+        rewrite_max_tokens=rew_m,
+        enhance_temperature_default=DEFAULT_ENHANCE_TEMPERATURE,
+        rewrite_temperature_default=DEFAULT_REWRITE_TEMPERATURE,
+        enhance_max_tokens_default=DEFAULT_ENHANCE_MAX_TOKENS,
+        rewrite_max_tokens_default=DEFAULT_REWRITE_MAX_TOKENS,
     )
 
 
@@ -186,6 +209,28 @@ async def update_gpt_prompts(
                 else:
                     db_user.gpt_rewrite_system = _store_or_default(
                         body.rewrite_system, PROMPT_REWRITE_AFTER_BLOCK_SYSTEM
+                    )
+            if body.reset_knobs:
+                db_user.gpt_enhance_temperature = None
+                db_user.gpt_rewrite_temperature = None
+                db_user.gpt_enhance_max_tokens = None
+                db_user.gpt_rewrite_max_tokens = None
+            else:
+                if body.enhance_temperature is not None:
+                    db_user.gpt_enhance_temperature = normalize_temperature_for_store(
+                        body.enhance_temperature, DEFAULT_ENHANCE_TEMPERATURE
+                    )
+                if body.rewrite_temperature is not None:
+                    db_user.gpt_rewrite_temperature = normalize_temperature_for_store(
+                        body.rewrite_temperature, DEFAULT_REWRITE_TEMPERATURE
+                    )
+                if body.enhance_max_tokens is not None:
+                    db_user.gpt_enhance_max_tokens = normalize_max_tokens_for_store(
+                        body.enhance_max_tokens, DEFAULT_ENHANCE_MAX_TOKENS
+                    )
+                if body.rewrite_max_tokens is not None:
+                    db_user.gpt_rewrite_max_tokens = normalize_max_tokens_for_store(
+                        body.rewrite_max_tokens, DEFAULT_REWRITE_MAX_TOKENS
                     )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

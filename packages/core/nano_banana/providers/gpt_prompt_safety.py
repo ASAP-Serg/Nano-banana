@@ -2,9 +2,19 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Optional, Tuple
 
 from nano_banana.schemas import MAX_GPT_SYSTEM_PROMPT_LENGTH
+
+# Built-in chat knobs (used when user left fields empty / null).
+DEFAULT_ENHANCE_TEMPERATURE = 0.25
+DEFAULT_REWRITE_TEMPERATURE = 0.35
+DEFAULT_ENHANCE_MAX_TOKENS = 500
+DEFAULT_REWRITE_MAX_TOKENS = 600
+TEMPERATURE_MIN = 0.0
+TEMPERATURE_MAX = 1.5
+MAX_TOKENS_MIN = 64
+MAX_TOKENS_MAX = 2000
 
 # Appended whenever a custom system prompt is used — user text cannot remove it.
 CUSTOM_SYSTEM_GUARD = (
@@ -44,3 +54,57 @@ def resolve_system_prompt(custom: Optional[str], default: str) -> str:
     if not cleaned:
         return default
     return f"{cleaned}{CUSTOM_SYSTEM_GUARD}"
+
+
+def clamp_temperature(value: Optional[float], default: float) -> float:
+    if value is None:
+        return float(default)
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    return max(TEMPERATURE_MIN, min(TEMPERATURE_MAX, num))
+
+
+def clamp_max_tokens(value: Optional[int], default: int) -> int:
+    if value is None:
+        return int(default)
+    try:
+        num = int(value)
+    except (TypeError, ValueError):
+        return int(default)
+    return max(MAX_TOKENS_MIN, min(MAX_TOKENS_MAX, num))
+
+
+def normalize_temperature_for_store(value: Optional[float], default: float) -> Optional[float]:
+    """None → leave default (store NULL). Equal to default → NULL."""
+    if value is None:
+        return None
+    clamped = clamp_temperature(value, default)
+    if abs(clamped - float(default)) < 1e-9:
+        return None
+    return clamped
+
+
+def normalize_max_tokens_for_store(value: Optional[int], default: int) -> Optional[int]:
+    if value is None:
+        return None
+    clamped = clamp_max_tokens(value, default)
+    if clamped == int(default):
+        return None
+    return clamped
+
+
+def effective_chat_knobs(
+    *,
+    enhance_temperature: Optional[float] = None,
+    rewrite_temperature: Optional[float] = None,
+    enhance_max_tokens: Optional[int] = None,
+    rewrite_max_tokens: Optional[int] = None,
+) -> Tuple[float, float, int, int]:
+    return (
+        clamp_temperature(enhance_temperature, DEFAULT_ENHANCE_TEMPERATURE),
+        clamp_temperature(rewrite_temperature, DEFAULT_REWRITE_TEMPERATURE),
+        clamp_max_tokens(enhance_max_tokens, DEFAULT_ENHANCE_MAX_TOKENS),
+        clamp_max_tokens(rewrite_max_tokens, DEFAULT_REWRITE_MAX_TOKENS),
+    )

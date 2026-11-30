@@ -316,7 +316,7 @@ class ReplicateApiKeyResponse(BaseModel):
 
 
 class UserGptPromptsResponse(BaseModel):
-    """Personal GPT system prompts; null custom = built-in default is used."""
+    """Personal GPT system prompts + chat knobs; null custom = built-in default."""
 
     enhance_system: Optional[str] = None
     rewrite_system: Optional[str] = None
@@ -324,6 +324,14 @@ class UserGptPromptsResponse(BaseModel):
     rewrite_default: str
     enhance_is_custom: bool = False
     rewrite_is_custom: bool = False
+    enhance_temperature: float
+    rewrite_temperature: float
+    enhance_max_tokens: int
+    rewrite_max_tokens: int
+    enhance_temperature_default: float
+    rewrite_temperature_default: float
+    enhance_max_tokens_default: int
+    rewrite_max_tokens_default: int
 
 
 class UserGptPromptsUpdate(BaseModel):
@@ -331,8 +339,13 @@ class UserGptPromptsUpdate(BaseModel):
 
     enhance_system: Optional[str] = None
     rewrite_system: Optional[str] = None
+    enhance_temperature: Optional[float] = None
+    rewrite_temperature: Optional[float] = None
+    enhance_max_tokens: Optional[int] = None
+    rewrite_max_tokens: Optional[int] = None
     reset_enhance: bool = False
     reset_rewrite: bool = False
+    reset_knobs: bool = False
 
     @field_validator("enhance_system", "rewrite_system")
     @classmethod
@@ -344,6 +357,26 @@ class UserGptPromptsUpdate(BaseModel):
         if len(text) > MAX_GPT_SYSTEM_PROMPT_LENGTH:
             raise ValueError(f"Промпт слишком длинный (макс. {MAX_GPT_SYSTEM_PROMPT_LENGTH})")
         return text
+
+    @field_validator("enhance_temperature", "rewrite_temperature")
+    @classmethod
+    def validate_temperature(cls, v: Optional[float]) -> Optional[float]:
+        if v is None:
+            return None
+        num = float(v)
+        if num < 0.0 or num > 1.5:
+            raise ValueError("temperature: 0.0–1.5")
+        return num
+
+    @field_validator("enhance_max_tokens", "rewrite_max_tokens")
+    @classmethod
+    def validate_max_tokens(cls, v: Optional[int]) -> Optional[int]:
+        if v is None:
+            return None
+        num = int(v)
+        if num < 64 or num > 2000:
+            raise ValueError("max_tokens: 64–2000")
+        return num
 
 
 # Генерация изображений
