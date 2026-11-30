@@ -149,11 +149,13 @@ export default function ParamsModal({ item, onClose }) {
               <strong>
                 {item.sanitize_stage === "nsfw_only_enhance"
                   ? "Автоулучшение: смягчили NSFW до GPT (имя оставили):"
-                  : item.sanitize_stage === "nsfw_only"
-                    ? "Попытка 2: смягчили только NSFW (имя оставили):"
-                    : item.sanitize_stage === "soft_lookalike"
-                      ? "Повтор: локальный lookalike + soft NSFW:"
-                      : "После автозамены:"}
+                  : item.sanitize_stage === "nsfw_only_rewrite_prepass"
+                    ? "При блокировках: soft NSFW до отправки (имя оставили):"
+                    : item.sanitize_stage === "nsfw_only"
+                      ? "Повтор: смягчили только NSFW (имя оставили):"
+                      : item.sanitize_stage === "soft_lookalike"
+                        ? "Повтор: локальный lookalike + soft NSFW:"
+                        : "После автозамены:"}
               </strong>
             </p>
             <p className="small mb-0">{item.sanitized_prompt}</p>
