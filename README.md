@@ -82,3 +82,9 @@ docker compose -f deploy/compose/docker-compose.yml up --build
 - `SECURITY_DISABLE_OPENAPI=true`
 - `MINIO_ENDPOINT` — S3 endpoint (Yandex Object Storage)
 - `REDIS_URL` — очередь
+
+
+## Uploader
+
+PHP аплоадера и его Google Sheets-клиент поддерживаются и деплоятся отдельно
+в `ASAP-Serg/showoff-uploader`. Workflow Nano-Banana не меняет `/var/www/uploader`.

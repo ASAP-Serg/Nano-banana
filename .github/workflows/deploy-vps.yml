@@ -95,54 +95,7 @@ jobs:
               exit 1
             fi
 
-            # PHP uploader app + clicker static → /var/www/uploader
-            sudo mkdir -p /var/www/uploader/tsum-images /var/www/uploader/files /var/www/uploader/jobs
-            if [ -d deploy/uploader-app ]; then
-              sudo apt-get update -y
-              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-                php-fpm php-cli php-curl php-gd php-mbstring php-xml php-zip
-              # Prefer 8.3 sock; fall back to whatever php-fpm provides.
-              PHP_SOCK="$(ls /run/php/php*-fpm.sock 2>/dev/null | head -n1 || true)"
-              if [ -n "$PHP_SOCK" ] && [ -f deploy/nginx/uploader.ooneclickk.ru.conf ]; then
-                sudo sed "s#unix:/run/php/php8.3-fpm.sock#unix:${PHP_SOCK}#" \
-                  deploy/nginx/uploader.ooneclickk.ru.conf \
-                  | sudo tee /etc/nginx/sites-available/uploader.ooneclickk.ru >/dev/null
-                sudo ln -sfn /etc/nginx/sites-available/uploader.ooneclickk.ru \
-                  /etc/nginx/sites-enabled/uploader.ooneclickk.ru
-              fi
-              sudo rsync -a \
-                --exclude 'files/' --exclude 'jobs/' --exclude 'tsum-images/' \
-                --exclude 'config.local.php' \
-                deploy/uploader-app/ /var/www/uploader/
-              sudo mkdir -p /var/www/uploader/files /var/www/uploader/jobs
-            fi
-            if [ -d deploy/uploader-static/tsum-images ]; then
-              sudo rsync -a --delete deploy/uploader-static/tsum-images/ /var/www/uploader/tsum-images/
-            fi
-            sudo chown -R www-data:www-data /var/www/uploader/files /var/www/uploader/jobs
-            sudo chown -R root:root /var/www/uploader/tsum-images
-            sudo find /var/www/uploader -type d -exec chmod 755 {} \;
-            sudo find /var/www/uploader -type f -exec chmod 644 {} \;
-            sudo chmod 775 /var/www/uploader/files /var/www/uploader/jobs
-            echo "Uploader diag:"
-            sudo grep -n "function upload_one" /var/www/uploader/job_status.php || true
-            sudo sed -n '106,120p' /var/www/uploader/job_status.php || true
-            echo "Recent jobs:"
-            sudo ls -lt /var/www/uploader/jobs/*.json 2>/dev/null | head -8 || true
-            newest=$(sudo ls -t /var/www/uploader/jobs/job_*.json 2>/dev/null | head -1 || true)
-            if [ -n "$newest" ]; then
-              echo "Newest job file: $newest"
-              sudo php -r '$j=json_decode(file_get_contents($argv[1]),true); echo "status=".($j["status"]??"")." error=".($j["error"]??"")."\n"; $e=$j["errors"]??[]; echo "errors=".count($e)."\n"; if($e){$x=end($e); echo "lastErr=".($x["error"]??"")."\n";}' "$newest" || true
-            fi
-            echo "Uploader tree:"
-            ls -la /var/www/uploader | head -30
-            ls -la /var/www/uploader/jobs 2>/dev/null | head -20 || true
-
-            # Reload nginx ASAP so /jobs/*.csv works even if Salaris steps fail.
-            if command -v nginx >/dev/null 2>&1; then
-              sudo nginx -t && sudo systemctl reload nginx || true
-              sudo systemctl enable --now php8.3-fpm 2>/dev/null || sudo systemctl restart php*-fpm 2>/dev/null || true
-            fi
+            # Uploader is deployed independently by ASAP-Serg/showoff-uploader.
 
             # Salaris API (vendored from ASAP-Serg/SalarisDisabledRemover) → https://ooneclickk.ru/salaris
             SALARIS_DIR=/srv/salaris-api
