@@ -69,3 +69,7 @@ pytest-cache-files*/
 
 # uploader secrets on VPS
 deploy/uploader-app/config.local.php
+
+# Legacy uploader copies; source and deploy live in showoff-uploader now
+deploy/uploader-app/
+deploy/nginx/uploader.ooneclickk.ru.conf
