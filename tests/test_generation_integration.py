@@ -579,6 +579,19 @@ class TestHumanizeApiError(unittest.TestCase):
 
 
 class TestMoonezOutage(unittest.TestCase):
+    def test_one_upstream_error_marks_moonez_degraded_until_success(self):
+        from datetime import datetime, timedelta
+        from unittest.mock import patch
+
+        from nano_banana.generation import runtime
+
+        now = datetime.utcnow()
+        state = {"upstream_error_count": "1", "last_upstream_error_at": now.isoformat()}
+        with patch.object(runtime, "_state", return_value=state):
+            self.assertTrue(runtime.is_upstream_degraded())
+            state["last_success_at"] = (now + timedelta(seconds=1)).isoformat()
+            self.assertFalse(runtime.is_upstream_degraded())
+
     def test_outage_block_expires_without_a_successful_generation(self):
         from datetime import datetime, timedelta
         from unittest.mock import patch

@@ -151,7 +151,6 @@ def _build_public_service_status(
     active_google = (google_status.get("active_incidents") or [{}])[0] if google_incident else None
     snap = runtime.snapshot()
     queue_size = get_job_queue().queue_size() if include_internals else 0
-    queue_stalled = False
 
     if is_unavailable:
         hub_state = "unavailable"
@@ -186,17 +185,15 @@ def _build_public_service_status(
         from nano_banana.providers.errors import is_bananalab_queue_timeout_message
 
         last_up = str(snap.get("last_upstream_error_message") or "")
-        queue_stalled = is_bananalab_queue_timeout_message(last_up)
         hub_state = "degraded"
-        if queue_stalled:
+        if is_bananalab_queue_timeout_message(last_up):
             hub_message = (
                 "Moonez принимает задачи, но их очередь не обрабатывает "
                 "(timeout in queue). Генерации сейчас падают — подождите."
             )
         else:
             hub_message = (
-                "Moonez API отвечает, но генерации нестабильны "
-                "(ошибки upstream). Попробуйте позже."
+                "Moonez принимает запросы. Недавние генерации завершились ошибкой у поставщика."
             )
         if include_internals:
             hub_message += runtime.format_duration_hint(
@@ -205,22 +202,12 @@ def _build_public_service_status(
             )
     else:
         hub_state = "ok"
-        hub_message = "Moonez API принимает запросы и создаёт задачи."
-        queue_stalled = False
+        hub_message = "Moonez API отвечает. Проверка связи не запускает генерацию."
 
     if google_incident and active_google:
         gemini_state = "incident"
         gemini_message = active_google.get("title") or "Google сообщает об инциденте Gemini / Vertex AI."
         gemini_source = "google_official"
-    elif is_runtime_degraded and not queue_stalled:
-        gemini_state = "degraded"
-        gemini_message = "Google upstream нестабилен — генерации могут не пройти."
-        if include_internals:
-            gemini_message = (
-                "Google upstream возвращает internal error — генерации могут не пройти."
-                + runtime.format_duration_hint(runtime.duration_seconds("upstream_degraded_since"), "Нестабильно уже")
-            )
-        gemini_source = "runtime_probe"
     elif google_status.get("fetch_ok"):
         gemini_state = "ok"
         gemini_message = "Официальных инцидентов Google Gemini нет."
@@ -247,7 +234,7 @@ def _build_public_service_status(
     else:
         overall_state = "ok"
         can_generate = True
-        overall_message = "Все системы в норме — можно генерировать."
+        overall_message = "Запуск генерации доступен."
 
     payload = {
         "provider": "bananalab",
@@ -262,7 +249,7 @@ def _build_public_service_status(
                 "short_name": "Moonez",
                 "state": hub_state,
                 "message": hub_message,
-                "source": "health_probe",
+                "source": "runtime_probe" if hub_state == "degraded" else "health_probe",
             },
             {
                 "id": "google_gemini",
@@ -363,15 +350,18 @@ def build_provider_status(user_id: int, model_name: Optional[str] = None) -> Dic
             f"{runtime.format_duration_hint(paused_duration, 'На паузе уже')} "
             f"Задач в очереди: {queue_size}. Автоповтор включён."
         )
-    elif runtime.is_upstream_degraded() or get_google_gemini_status().get("has_active_incident"):
+    elif runtime.is_upstream_degraded():
         state = "degraded"
         message = (
-            "Google Gemini upstream нестабилен — генерации могут падать."
+            "Moonez принимает запросы. Недавние генерации завершились ошибкой у поставщика."
             + runtime.format_duration_hint(runtime.duration_seconds("upstream_degraded_since"), "Нестабильно уже")
         )
+    elif get_google_gemini_status().get("has_active_incident"):
+        state = "degraded"
+        message = "Google сообщает об инциденте Gemini. Генерации могут завершаться ошибкой."
     else:
         state = "ok"
-        message = "Moonez: генерация доступна."
+        message = "Moonez API отвечает. Запуск генерации доступен."
     return {
         "provider": "bananalab",
         "state": state,

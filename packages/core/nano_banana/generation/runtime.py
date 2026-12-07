@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 BANANALAB_HEALTH_PROBE_TTL_SECONDS = 45
 BANANALAB_UNAVAILABLE_COOLDOWN_SECONDS = 120
 BANANALAB_UPSTREAM_DEGRADED_WINDOW_SECONDS = 1800
-BANANALAB_UPSTREAM_DEGRADED_MIN_ERRORS = 2
 
 
 def _now_iso() -> str:
@@ -78,13 +77,8 @@ def mark_success() -> None:
 
 
 def mark_upstream_degraded(error_message: str) -> None:
-    from nano_banana.providers.errors import is_bananalab_queue_timeout_message
-
     now = _now_iso()
     count = int(_get("upstream_error_count") or 0) + 1
-    # Queue timeout = Moonez already broken; don't wait for a second failure to warn users.
-    if is_bananalab_queue_timeout_message(error_message):
-        count = max(count, BANANALAB_UPSTREAM_DEGRADED_MIN_ERRORS)
     fields = {
         "last_upstream_error_at": now,
         "last_upstream_error_message": (error_message or "")[:500],
@@ -168,7 +162,7 @@ def is_upstream_degraded() -> bool:
         error_count = int(_get("upstream_error_count") or 0)
     except (TypeError, ValueError):
         error_count = 0
-    if error_count < BANANALAB_UPSTREAM_DEGRADED_MIN_ERRORS or not last_upstream:
+    if error_count < 1 or not last_upstream:
         return False
     if last_success and str(last_success) >= str(last_upstream):
         return False
