@@ -15,6 +15,7 @@ jobs:
         uses: appleboy/ssh-action@v1.2.0
         env:
           SALARIS_API_KEY: ${{ secrets.SALARIS_API_KEY }}
+          SALARIS_ALLOWED_SPREADSHEET_IDS: ${{ vars.SALARIS_ALLOWED_SPREADSHEET_IDS }}
           SALARIS_MOSAICA_EMAIL: ${{ secrets.SALARIS_MOSAICA_EMAIL }}
           SALARIS_MOSAICA_PASSWORD: ${{ secrets.SALARIS_MOSAICA_PASSWORD }}
           SALARIS_GOOGLE_SHEETS_CREDENTIALS: ${{ secrets.SALARIS_GOOGLE_SHEETS_CREDENTIALS }}
@@ -24,7 +25,7 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: 22
           command_timeout: 45m
-          envs: SALARIS_API_KEY,SALARIS_MOSAICA_EMAIL,SALARIS_MOSAICA_PASSWORD,SALARIS_GOOGLE_SHEETS_CREDENTIALS
+          envs: SALARIS_API_KEY,SALARIS_ALLOWED_SPREADSHEET_IDS,SALARIS_MOSAICA_EMAIL,SALARIS_MOSAICA_PASSWORD,SALARIS_GOOGLE_SHEETS_CREDENTIALS
           script: |
             set -euo pipefail
             APP_DIR="${{ secrets.DEPLOY_PATH }}"
@@ -121,7 +122,7 @@ jobs:
                 fi
                 echo "WARN: set GitHub Secrets SALARIS_* then redeploy (see deploy/salaris.env.example)"
               fi
-              if [ -f deploy/nginx/salaris-proxy.snippet.conf ]; then
+              if [ -f deploy/nginx/salaris-proxy.snippet.conf ] && [ -n "${SALARIS_API_KEY:-}" ] && [ -n "${SALARIS_ALLOWED_SPREADSHEET_IDS:-}" ]; then
                 sudo cp deploy/nginx/salaris-proxy.snippet.conf /etc/nginx/snippets/salaris-proxy.conf
                 for conf in /etc/nginx/sites-enabled/ooneclickk.ru /etc/nginx/sites-available/ooneclickk.ru; do
                   if [ -f "$conf" ] && ! grep -q 'snippets/salaris-proxy.conf' "$conf"; then

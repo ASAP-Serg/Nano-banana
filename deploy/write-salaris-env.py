@@ -13,6 +13,7 @@ def esc(v: str) -> str:
 def main() -> None:
     lines = [
         f"API_KEY={esc(os.environ.get('SALARIS_API_KEY', ''))}",
+        f"ALLOWED_SPREADSHEET_IDS={esc(os.environ.get('SALARIS_ALLOWED_SPREADSHEET_IDS', ''))}",
         "PROCESS_API_URL=https://ooneclickk.ru/salaris",
         "PORT=5000",
         "DEBUG=False",

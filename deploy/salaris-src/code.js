@@ -7,13 +7,12 @@ const SERVER_URL = 'https://ooneclickk.ru/salaris';
 const DISABLED_SHEET_NAME = 'Disabled';
 const REPORT_SHEET_NAME = 'REPORT';
 
-function getConfig() {
-  var url = SERVER_URL + '/sheets-config';
-  var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-  if (response.getResponseCode() !== 200) {
-    throw new Error('Сервер недоступен (' + url + '): ' + response.getContentText());
+function getApiKey() {
+  var key = PropertiesService.getScriptProperties().getProperty('SALARIS_API_KEY');
+  if (!key) {
+    throw new Error('Добавь SALARIS_API_KEY в свойства скрипта Apps Script.');
   }
-  return JSON.parse(response.getContentText());
+  return key;
 }
 
 function onOpen() {
@@ -49,13 +48,12 @@ function runSalarisOnly() {
   try {
     clearReportSheet();
     disabled.getRange('F1').setValue(false);
-    var config = getConfig();
-    // Всегда SERVER_URL: сервер отдаёт process_api_url без префикса /salaris (Flask не видит прокси), иначе POST уходит на 8000 → 404.
+    var apiKey = getApiKey();
     var baseUrl = SERVER_URL.replace(/\/$/, '');
     var response = UrlFetchApp.fetch(baseUrl + '/process-from-sheet', {
       method: 'post',
       contentType: 'application/json',
-      headers: { 'X-API-Key': config.api_key || '' },
+      headers: { 'X-API-Key': apiKey },
       payload: JSON.stringify({
         spreadsheet_id: ss.getId(),
         sheet_name: DISABLED_SHEET_NAME,

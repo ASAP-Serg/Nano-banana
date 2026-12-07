@@ -1,11 +1,12 @@
 """
 API для Google Sheets: одна кнопка — отправка строк с item_ids на сервер, проставление статусов в Mosaica (Selenium).
 Шаг 1 (item_ids) пользователь делает на своём ПК (run.vbs + VPN). Сервер только шаг 2.
-Endpoints: GET /health, GET /sheets-config, POST /process (синхронно), POST /process-async (фоново), GET /job/<id>.
+Endpoints: GET /health, POST /process (синхронно), POST /process-async (фоново), GET /job/<id>.
 """
 
 from __future__ import annotations
 
+import hmac
 import os
 import threading
 import traceback
@@ -22,7 +23,7 @@ app = Flask(__name__)
 CORS(app)
 
 API_KEY = os.getenv("API_KEY", "")
-PROCESS_API_URL = os.getenv("PROCESS_API_URL", "")
+ALLOWED_SPREADSHEET_IDS = frozenset(os.getenv("ALLOWED_SPREADSHEET_IDS", "").replace(",", " ").split())
 
 # Фоновые задачи: job_id -> { status, results?, summary?, rows?, error? }
 _jobs: Dict[str, Dict[str, Any]] = {}
@@ -159,25 +160,13 @@ def _credentials_diagnostic() -> str:
 
 
 def validate_api_key() -> bool:
-    if not API_KEY:
-        return True
-    provided_key = request.headers.get("X-API-Key") or request.args.get("api_key")
-    return provided_key == API_KEY
+    provided_key = request.headers.get("X-API-Key", "")
+    return bool(API_KEY and hmac.compare_digest(provided_key.encode(), API_KEY.encode()))
 
 
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"status": "ok", "message": "Server is running"})
-
-
-@app.route("/sheets-config", methods=["GET"])
-def sheets_config():
-    """Конфиг для Google Sheets: URL шага 2 (этот сервер), API key."""
-    base = request.url_root.rstrip("/")
-    return jsonify({
-        "process_api_url": PROCESS_API_URL or base,
-        "api_key": API_KEY,
-    })
 
 
 @app.route("/process", methods=["POST"])
@@ -227,7 +216,7 @@ def process_data():
     except Exception as e:
         print(f"Ошибка обработки: {e}")
         print(traceback.format_exc())
-        return jsonify({"error": str(e), "traceback": traceback.format_exc()}), 500
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.route("/process-async", methods=["POST"])
@@ -324,19 +313,17 @@ def process_from_sheet():
     if not validate_api_key():
         return jsonify({"error": "Invalid API key"}), 401
 
-    client = _get_sheets_client()
-    if not client:
-        hint = _credentials_diagnostic()
-        return jsonify({
-            "error": "Google Sheets credentials not configured",
-            "hint": hint + " Расшарь таблицу на client_email из ключа.",
-        }), 501
-
     try:
         data = request.get_json() or {}
         spreadsheet_id = (data.get("spreadsheet_id") or "").strip()
         if not spreadsheet_id:
             return jsonify({"error": "spreadsheet_id required"}), 400
+        if spreadsheet_id not in ALLOWED_SPREADSHEET_IDS:
+            return jsonify({"error": "Spreadsheet is not authorized"}), 403
+
+        client = _get_sheets_client()
+        if not client:
+            return jsonify({"error": "Google Sheets credentials not configured"}), 501
 
         sheet_name = data.get("sheet_name") or None
         id_column = data.get("id_column")  # буква "D" или номер 1-based
