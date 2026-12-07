@@ -796,6 +796,7 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
             if provider == "bananalab" and (
                 is_bananalab_upstream_internal_error_message(last_raw_error or error_message)
                 or is_bananalab_queue_timeout_message(last_raw_error or error_message)
+                or "all configured suppliers declined" in (last_raw_error or error_message).lower()
             ):
                 runtime.mark_upstream_degraded(last_raw_error or error_message)
             save_error_to_file(
