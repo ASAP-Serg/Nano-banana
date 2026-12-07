@@ -15,6 +15,7 @@ from nano_banana.queue.jobs import get_job_queue
 logger = logging.getLogger(__name__)
 
 BANANALAB_HEALTH_PROBE_TTL_SECONDS = 45
+BANANALAB_UNAVAILABLE_COOLDOWN_SECONDS = 120
 BANANALAB_UPSTREAM_DEGRADED_WINDOW_SECONDS = 1800
 BANANALAB_UPSTREAM_DEGRADED_MIN_ERRORS = 2
 
@@ -126,14 +127,20 @@ def health_status() -> tuple[bool, Optional[str]]:
 
 
 def is_unavailable() -> bool:
-    last_error = _get("last_unavailable_error") or ""
-    if not is_bananalab_unavailable_message(last_error):
+    state = _state()
+    if not is_bananalab_unavailable_message(state.get("last_unavailable_error")):
         return False
-    last_unavailable = _get("last_unavailable_at")
-    last_success = _get("last_success_at")
-    if last_unavailable and (not last_success or str(last_success) < str(last_unavailable)):
-        return True
-    return False
+    last_unavailable = state.get("last_unavailable_at")
+    last_success = state.get("last_success_at")
+    if not last_unavailable or (last_success and last_success >= last_unavailable):
+        return False
+    try:
+        age_seconds = (datetime.utcnow() - datetime.fromisoformat(last_unavailable)).total_seconds()
+    except (TypeError, ValueError):
+        return False
+    # Callers still block on a failed health probe. A reachable provider must
+    # eventually accept a new job so a successful generation can clear the outage.
+    return 0 <= age_seconds < BANANALAB_UNAVAILABLE_COOLDOWN_SECONDS
 
 
 def is_paused() -> bool:

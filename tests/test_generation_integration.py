@@ -578,6 +578,23 @@ class TestHumanizeApiError(unittest.TestCase):
         self.assertIn("Gemini", status["active_incidents"][0]["title"])
 
 
+class TestMoonezOutage(unittest.TestCase):
+    def test_outage_block_expires_without_a_successful_generation(self):
+        from datetime import datetime, timedelta
+        from unittest.mock import patch
+
+        from nano_banana.generation import runtime
+        from nano_banana.providers.errors import BANANALAB_PROVIDER_UNAVAILABLE_MESSAGE
+
+        now = datetime.utcnow()
+        state = {"last_unavailable_error": BANANALAB_PROVIDER_UNAVAILABLE_MESSAGE}
+        with patch.object(runtime, "_state", return_value=state):
+            state["last_unavailable_at"] = (now - timedelta(seconds=5)).isoformat()
+            self.assertTrue(runtime.is_unavailable())
+            state["last_unavailable_at"] = (now - timedelta(minutes=5)).isoformat()
+            self.assertFalse(runtime.is_unavailable())
+
+
 class TestPublicServiceStatus(unittest.TestCase):
     def test_fallback_still_returns_service_cards(self):
         from unittest.mock import patch
