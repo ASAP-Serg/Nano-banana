@@ -6,7 +6,7 @@ const GROUP_ORDER = ["bananalab", "replicate", "openrouter"];
 
 const MAX_REF_COUNT = 4;
 const MAX_REF_BYTES = 20 * 1024 * 1024;
-const MAX_PROMPT_LENGTH = 4000;
+const MAX_PROMPT_LENGTH = 8000;
 const MAX_NEGATIVE_LENGTH = 2000;
 const ALLOWED_REF_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/bmp", "image/gif"]);
 
@@ -57,6 +57,31 @@ function imageFilesFromClipboardEvent(e) {
     }
   }
   return out;
+}
+
+function PromptField({ id, label, rows, value, onChange, length, limit, required }) {
+  const excess = length - limit;
+  const overLimit = excess > 0;
+  return (
+    <div className="mb-3">
+      <label className="form-label" htmlFor={id}>{label}</label>
+      <textarea
+        id={id}
+        name={id}
+        className={`form-control${overLimit ? " is-invalid" : ""}`}
+        rows={rows}
+        required={required}
+        aria-invalid={overLimit || undefined}
+        aria-describedby={`${id}-count`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <div id={`${id}-count`} className={`form-text text-end${overLimit ? " text-danger" : ""}`}>
+        {length.toLocaleString("ru-RU")} / {limit.toLocaleString("ru-RU")} симв.
+        {overLimit && ` · Сократите на ${excess.toLocaleString("ru-RU")} симв.`}
+      </div>
+    </div>
+  );
 }
 
 const GenerateForm = forwardRef(function GenerateForm({
@@ -213,6 +238,8 @@ const GenerateForm = forwardRef(function GenerateForm({
   const showStepsGuidance = !["nano", "imagen", "gpt_openrouter"].includes(profile);
   const needsRefs = mode === "image-to-image";
   const aspectMeta = ASPECTS.find(([v]) => v === aspect) || ASPECTS[0];
+  const promptLength = Array.from(prompt.trim()).length;
+  const negativeLength = Array.from(negative.trim()).length;
 
   const grouped = {};
   Object.entries(models).forEach(([id, m]) => {
@@ -332,6 +359,12 @@ const GenerateForm = forwardRef(function GenerateForm({
         enhance_prompt: false,
         reference_images: shots.map((item) => item.dataUrl),
       });
+      return;
+    }
+    if (promptLength > MAX_PROMPT_LENGTH || negativeLength > MAX_NEGATIVE_LENGTH) {
+      const field = promptLength > MAX_PROMPT_LENGTH ? "generate-prompt" : "generate-negative-prompt";
+      e.currentTarget.elements.namedItem(field)?.focus();
+      toast("Сократите промпт до лимита, указанного под полем", "error");
       return;
     }
     const useRefs = mode === "image-to-image";
@@ -592,17 +625,16 @@ const GenerateForm = forwardRef(function GenerateForm({
             </div>
           )}
           {mode !== "mosaic" && (
-          <div className="mb-3">
-            <label className="form-label">Описание</label>
-            <textarea
-              className="form-control"
-              rows="3"
-              required
-              maxLength={MAX_PROMPT_LENGTH}
+            <PromptField
+              id="generate-prompt"
+              label="Описание"
+              rows={3}
               value={prompt}
-              onChange={(e) => setPrompt(e.target.value.slice(0, MAX_PROMPT_LENGTH))}
+              onChange={setPrompt}
+              length={promptLength}
+              limit={MAX_PROMPT_LENGTH}
+              required
             />
-          </div>
           )}
           {mode !== "mosaic" && (
           <>
@@ -654,16 +686,15 @@ const GenerateForm = forwardRef(function GenerateForm({
               <div className="form-text">Личные инструкции для улучшения / переписи — только ваш аккаунт.</div>
             </div>
           ) : null}
-          <div className="mb-3">
-            <label className="form-label">Негативный промпт</label>
-            <textarea
-              className="form-control"
-              rows="2"
-              maxLength={MAX_NEGATIVE_LENGTH}
-              value={negative}
-              onChange={(e) => setNegative(e.target.value.slice(0, MAX_NEGATIVE_LENGTH))}
-            />
-          </div>
+          <PromptField
+            id="generate-negative-prompt"
+            label="Негативный промпт"
+            rows={2}
+            value={negative}
+            onChange={setNegative}
+            length={negativeLength}
+            limit={MAX_NEGATIVE_LENGTH}
+          />
           </>
           )}
           {mode !== "mosaic" && (

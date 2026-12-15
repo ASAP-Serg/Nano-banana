@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 from typing import Optional, List
 from datetime import datetime
 
-MAX_PROMPT_LENGTH = 4000
+MAX_PROMPT_LENGTH = 8000
 MAX_NEGATIVE_PROMPT_LENGTH = 2000
 MAX_GPT_SYSTEM_PROMPT_LENGTH = 6000
 MAX_REFERENCE_IMAGES = 4
