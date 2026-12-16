@@ -474,7 +474,7 @@ def _minio_bytes(source: Optional[str]):
 
 
 @router.get("/{generation_id}/file")
-async def get_generation_file(
+def get_generation_file(
     generation_id: int,
     user: Annotated[TokenPayload, Depends(auth_service.get_current_user)],
     download: bool = False,

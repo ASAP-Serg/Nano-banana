@@ -1,6 +1,31 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { downloadImage, isSafeMediaUrl } from "../toast.js";
 import { IconDownload } from "../icons.jsx";
+
+function LightboxImage({ url }) {
+  const [status, setStatus] = useState("loading");
+  const [attempt, setAttempt] = useState(0);
+
+  if (status === "error") {
+    return (
+      <div role="status">
+        Фото не загрузилось. {" "}
+        <button type="button" className="btn btn-sm btn-light" onClick={() => {
+          setStatus("loading");
+          setAttempt((value) => value + 1);
+        }}>Повторить</button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {status === "loading" && <div className="lightbox-loading" role="status">Загрузка фото…</div>}
+      <img key={attempt} src={url} alt="" decoding="async" fetchPriority="high"
+        onLoad={() => setStatus("ready")} onError={() => setStatus("error")} />
+    </>
+  );
+}
 
 export default function Lightbox({ items, index, onClose, onIndex }) {
   const item = items[index];
@@ -24,63 +49,43 @@ export default function Lightbox({ items, index, onClose, onIndex }) {
   if (!item) return null;
 
   return (
-    <div className="fullscreen-image-modal" role="dialog" onClick={onClose}>
+    <div className="fullscreen-image-modal" role="dialog" aria-modal="true" aria-label="Просмотр изображений" onClick={onClose}>
       <div
-        style={{
-          position: "relative",
-          maxWidth: "95%",
-          maxHeight: "95%",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          cursor: "default",
-        }}
+        className="lightbox-content"
         onClick={(e) => e.stopPropagation()}
       >
-        <button type="button" className="btn btn-sm btn-light position-absolute fullscreen-close-btn" onClick={onClose}>
+        <button type="button" className="btn btn-sm btn-light position-absolute fullscreen-close-btn" aria-label="Закрыть" onClick={onClose}>
           ×
         </button>
-        {index > 0 && (
+        <div className="lightbox-stage">
+          {safeUrl ? <LightboxImage key={safeUrl} url={safeUrl} /> : <div>Изображение недоступно</div>}
+        </div>
+        {item.prompt && (
+          <div className="lightbox-prompt" tabIndex={0} aria-label="Промпт">{item.prompt}</div>
+        )}
+        <div className="lightbox-controls">
           <button
             type="button"
-            className="btn btn-light fullscreen-arrow"
-            style={{ position: "absolute", left: -56, top: "40%" }}
+            className="btn btn-sm btn-light"
+            disabled={index === 0}
             onClick={() => onIndex(index - 1)}
           >
-            ‹
+            ‹ Назад
           </button>
-        )}
-        {index < items.length - 1 && (
+          <span>{index + 1} / {items.length}</span>
           <button
             type="button"
-            className="btn btn-light fullscreen-arrow"
-            style={{ position: "absolute", right: -56, top: "40%" }}
+            className="btn btn-sm btn-light"
+            disabled={index === items.length - 1}
             onClick={() => onIndex(index + 1)}
           >
-            ›
+            Дальше ›
           </button>
-        )}
-        {safeUrl ? (
-          <img
-            src={safeUrl}
-            alt=""
-            style={{ maxWidth: "100%", maxHeight: "75vh", objectFit: "contain", borderRadius: 8 }}
-          />
-        ) : (
-          <div className="text-light p-4">Изображение недоступно</div>
-        )}
-        <div className="text-light text-center mt-2" style={{ maxWidth: "80%", fontSize: "0.9rem", opacity: 0.8 }}>
-          {item.prompt}
-        </div>
-        <div className="text-light text-center mt-1" style={{ fontSize: "0.85rem", opacity: 0.7 }}>
-          {index + 1} / {items.length}
-        </div>
-        {safeUrl && (
-          <button type="button" className="btn btn-sm btn-success mt-3 d-inline-flex align-items-center gap-2" onClick={() => downloadImage(safeUrl, item.prompt)}>
+          {safeUrl && <button type="button" className="btn btn-sm btn-success d-inline-flex align-items-center gap-2" onClick={() => downloadImage(safeUrl, item.prompt)}>
             <IconDownload />
             Скачать
-          </button>
-        )}
+          </button>}
+        </div>
       </div>
     </div>
   );

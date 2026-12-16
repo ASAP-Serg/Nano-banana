@@ -21,6 +21,7 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
   const isSuper = Boolean(currentUser?.is_superadmin);
   const [users, setUsers] = useState([]);
   const [gens, setGens] = useState([]);
+  const [generationTotal, setGenerationTotal] = useState(0);
   const [overview, setOverview] = useState(null);
   const [filters, setFilters] = useState({ users: [], models: [], providers: [], statuses: [] });
   const [query, setQuery] = useState({
@@ -93,6 +94,8 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
       };
       const d = await api.adminGenerations(params);
       setGens(d.generations || []);
+      setGenerationTotal(d.meta?.total ?? nextPage * pageSize + (d.generations || []).length);
+      setPage(nextPage);
     } catch (e) {
       toast(e.message, "error");
     }
@@ -466,7 +469,6 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
                 <button
                   className="btn btn-sm btn-primary me-2"
                   onClick={() => {
-                    setPage(0);
                     loadGens(0, query);
                   }}
                 >
@@ -477,7 +479,6 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
                   disabled={page === 0}
                   onClick={() => {
                     const next = Math.max(0, page - 1);
-                    setPage(next);
                     loadGens(next, query);
                   }}
                 >
@@ -485,9 +486,9 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
                 </button>
                 <button
                   className="btn btn-sm btn-outline-secondary ms-1"
+                  disabled={(page + 1) * pageSize >= generationTotal}
                   onClick={() => {
                     const next = page + 1;
-                    setPage(next);
                     loadGens(next, query);
                   }}
                 >
@@ -504,6 +505,8 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
                         <img
                           src={g.result_url}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           onClick={() => {
                             const items = gens.filter((item) => item.result_url && isSafeMediaUrl(item.result_url));
                             const idx = items.findIndex((item) => item.id === g.id);
