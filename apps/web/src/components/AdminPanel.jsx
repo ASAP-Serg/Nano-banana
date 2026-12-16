@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import { copyText, downloadImage, formatUsd, isSafeMediaUrl, shortJobId, toast } from "../toast.js";
 import { IconDownload, IconToForm } from "../icons.jsx";
@@ -33,6 +33,9 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
     error_only: false,
   });
   const [page, setPage] = useState(0);
+  const [loadingGens, setLoadingGens] = useState(false);
+  const generationRequest = useRef(false);
+  const appliedQuery = useRef(query);
   const [lightbox, setLightbox] = useState(null);
   const [pwModal, setPwModal] = useState(null);
   const [pwValue, setPwValue] = useState("");
@@ -80,7 +83,10 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
     }
   }
 
-  async function loadGens(nextPage = page, nextQuery = query) {
+  async function loadGens(nextPage, nextQuery, append = false) {
+    if (generationRequest.current) return;
+    generationRequest.current = true;
+    setLoadingGens(true);
     try {
       const params = {
         limit: pageSize,
@@ -93,11 +99,30 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
         error_only: nextQuery.error_only || undefined,
       };
       const d = await api.adminGenerations(params);
-      setGens(d.generations || []);
-      setGenerationTotal(d.meta?.total ?? nextPage * pageSize + (d.generations || []).length);
+      const rows = d.generations || [];
+      const knownIds = new Set(append ? gens.map((item) => item.id) : []);
+      const newRows = rows.filter((item) => !knownIds.has(item.id));
+      setGens(append ? [...gens, ...newRows] : newRows);
+      setGenerationTotal(d.meta?.total ?? nextPage * pageSize + rows.length);
       setPage(nextPage);
+      appliedQuery.current = nextQuery;
+      if (!append) setLightbox(null);
+      return newRows;
     } catch (e) {
       toast(e.message, "error");
+    } finally {
+      generationRequest.current = false;
+      setLoadingGens(false);
+    }
+  }
+
+  const galleryItems = gens.filter((item) => item.result_url && isSafeMediaUrl(item.result_url));
+  const hasMoreGenerations = (page + 1) * pageSize < generationTotal;
+
+  async function loadMoreGenerations(fromLightbox = false) {
+    const newRows = await loadGens(page + 1, appliedQuery.current, true);
+    if (fromLightbox && newRows?.some((item) => item.result_url && isSafeMediaUrl(item.result_url))) {
+      setLightbox((current) => current === galleryItems.length - 1 ? galleryItems.length : current);
     }
   }
 
@@ -468,31 +493,12 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
               <div className="col-12">
                 <button
                   className="btn btn-sm btn-primary me-2"
+                  disabled={loadingGens}
                   onClick={() => {
                     loadGens(0, query);
                   }}
                 >
                   Применить
-                </button>
-                <button
-                  className="btn btn-sm btn-outline-secondary"
-                  disabled={page === 0}
-                  onClick={() => {
-                    const next = Math.max(0, page - 1);
-                    loadGens(next, query);
-                  }}
-                >
-                  Назад
-                </button>
-                <button
-                  className="btn btn-sm btn-outline-secondary ms-1"
-                  disabled={(page + 1) * pageSize >= generationTotal}
-                  onClick={() => {
-                    const next = page + 1;
-                    loadGens(next, query);
-                  }}
-                >
-                  Дальше
                 </button>
               </div>
             </div>
@@ -503,13 +509,17 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
                     <div className="media-thumb">
                       {g.result_url && isSafeMediaUrl(g.result_url) ? (
                         <img
-                          src={g.result_url}
+                          src={`${g.result_url}?preview=1`}
                           alt=""
                           loading="lazy"
                           decoding="async"
+                          onError={(event) => {
+                            if (event.currentTarget.getAttribute("src") !== g.result_url) {
+                              event.currentTarget.src = g.result_url;
+                            }
+                          }}
                           onClick={() => {
-                            const items = gens.filter((item) => item.result_url && isSafeMediaUrl(item.result_url));
-                            const idx = items.findIndex((item) => item.id === g.id);
+                            const idx = galleryItems.findIndex((item) => item.id === g.id);
                             if (idx >= 0) setLightbox(idx);
                           }}
                         />
@@ -573,6 +583,12 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
                 </div>
               ))}
             </div>
+            {hasMoreGenerations && (
+              <button type="button" className="btn btn-sm btn-outline-secondary mt-3" disabled={loadingGens}
+                onClick={() => loadMoreGenerations()}>
+                {loadingGens ? "Загрузка…" : "Загрузить ещё"}
+              </button>
+            )}
             <div className="d-flex justify-content-between align-items-center mt-4 mb-2">
               <button
                 type="button"
@@ -627,10 +643,13 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
       </div>
       {lightbox != null && (
         <Lightbox
-          items={gens.filter((item) => item.result_url && isSafeMediaUrl(item.result_url))}
+          items={galleryItems}
           index={lightbox}
           onClose={() => setLightbox(null)}
           onIndex={setLightbox}
+          showPreviews
+          onLoadMore={hasMoreGenerations ? () => loadMoreGenerations(true) : undefined}
+          loadingMore={loadingGens}
         />
       )}
       {pwModal && (

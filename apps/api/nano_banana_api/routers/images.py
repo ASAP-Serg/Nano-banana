@@ -1,11 +1,15 @@
 """HTTP: создать задачу генерации, список, статус. Сама генерация — в worker."""
 from __future__ import annotations
 
+from functools import lru_cache
+from hashlib import sha256
+from io import BytesIO
 import logging
 from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from PIL import Image, ImageOps
 from sqlalchemy.orm.attributes import flag_modified
 
 from nano_banana.access import require_gallery_access, require_sensitive_access
@@ -473,11 +477,27 @@ def _minio_bytes(source: Optional[str]):
         return None
 
 
+@lru_cache(maxsize=128)
+def _gallery_preview(source: str) -> bytes:
+    original = _minio_bytes(source)
+    if not original:
+        raise FileNotFoundError(source)
+    with Image.open(BytesIO(original[0])) as image:
+        image.draft("RGB", (640, 640))
+        preview = ImageOps.exif_transpose(image)
+        preview.thumbnail((640, 640))
+        with BytesIO() as output:
+            preview.convert("RGB").save(output, format="JPEG", quality=78)
+            return output.getvalue()
+
+
 @router.get("/{generation_id}/file")
 def get_generation_file(
     generation_id: int,
+    request: Request,
     user: Annotated[TokenPayload, Depends(auth_service.get_current_user)],
     download: bool = False,
+    preview: bool = False,
 ):
     check_rate_limit(
         "media-file",
@@ -499,9 +519,27 @@ def get_generation_file(
         ):
             raise HTTPException(status_code=404, detail="Генерация не найдена")
 
+    preview = preview and not download
+    variant = "preview-640-v1" if preview else "download" if download else "inline"
+    # Result objects use unique storage keys. Renew authorization before serving a cached copy.
+    etag = '"' + sha256(f"{variant}:{source}".encode()).hexdigest() + '"'
+    cache_headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if any(tag.strip().removeprefix("W/") == etag for tag in request.headers.get("if-none-match", "").split(",")):
+        return Response(status_code=304, headers=cache_headers)
+
+    if preview:
+        try:
+            response = _media_bytes_response(_gallery_preview(source), "image/jpeg")
+        except (OSError, Image.DecompressionBombError):
+            raise HTTPException(status_code=404, detail="Превью недоступно") from None
+        response.headers.update(cache_headers)
+        return response
+
     got = _minio_bytes(source)
     if got:
-        return _media_bytes_response(got[0], got[1], download=download)
+        response = _media_bytes_response(got[0], got[1], download=download)
+        response.headers.update(cache_headers)
+        return response
 
     raise HTTPException(status_code=404, detail="Генерация не найдена")
 
