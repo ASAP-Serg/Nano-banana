@@ -63,6 +63,7 @@ def rewrite_metadata_fields(metadata: Optional[dict]) -> dict:
     meta = metadata or {}
     return {
         "provider": meta.get("provider"),
+        "image_options": meta.get("image_options") or {},
         "original_prompt": meta.get("original_prompt"),
         "sanitized_prompt": meta.get("sanitized_prompt"),
         "sanitize_replacements": meta.get("sanitize_replacements"),
@@ -150,6 +151,7 @@ def _build_resume_payload(generation: Generation, request_data: dict) -> Dict[st
         "prompt": request_data.get("prompt") or generation.prompt,
         "negative_prompt": request_data.get("negative_prompt") or generation.negative_prompt,
         "resolution": request_data.get("resolution") or generation.resolution,
+        "image_options": request_data.get("image_options", metadata.get("image_options") or {}),
         "aspect_ratio": request_data.get("aspect_ratio") or generation.aspect_ratio,
         "guidance_scale": request_data.get("guidance_scale") or generation.guidance_scale,
         "num_inference_steps": request_data.get("num_inference_steps") or generation.num_inference_steps,
@@ -535,6 +537,8 @@ def _process_locked(generation_id: int, user_id: int, request_data: dict, starte
                         "reference_images": provider_refs,
                         "model_name": model_name,
                     }
+                    if provider in ("replicate", "openrouter") and request_data.get("image_options"):
+                        gen_kwargs["image_options"] = request_data["image_options"]
                     if provider == "bananalab":
                         gen_kwargs["on_status"] = _on_provider_status
                     result = generation_service.generate_image(**gen_kwargs)

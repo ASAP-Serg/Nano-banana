@@ -196,7 +196,8 @@ class ReplicateService:
         num_inference_steps: int = 50,
         seed: Optional[int] = None,
         reference_images: Optional[List] = None,
-        model_name: Optional[str] = None
+        model_name: Optional[str] = None,
+        image_options: Optional[dict] = None,
     ) -> Dict[str, Any]:
         """
         Генерирует изображение через выбранную модель Replicate
@@ -246,26 +247,13 @@ class ReplicateService:
                 current_model_key = model_name if model_name and model_name in self.AVAILABLE_MODELS else self.DEFAULT_MODEL
             
             # Подготовка параметров в зависимости от модели (без автоподмены)
-            input_params = {"prompt": prompt}
-            
-            # Imagen 4 / Fast / Ultra: только prompt и aspect_ratio
-            if current_model_key in ("imagen-4", "imagen-4-fast", "imagen-4-ultra"):
-                input_params["aspect_ratio"] = aspect_ratio
-                if seed is not None:
-                    input_params["seed"] = int(seed)
-            else:
-                # Nano Banana / Gemini: resolution, aspect_ratio и остальное
+            input_params = {"prompt": prompt, "aspect_ratio": aspect_ratio}
+            if current_model_key in ("nano-banana-2", "nano-banana-pro"):
                 input_params["resolution"] = resolution
-                input_params["aspect_ratio"] = aspect_ratio
-                if negative_prompt:
-                    input_params["negative_prompt"] = negative_prompt
-                if guidance_scale != 7.5:
-                    input_params["guidance_scale"] = guidance_scale
-                if num_inference_steps != 50:
-                    input_params["num_inference_steps"] = num_inference_steps
-                if seed is not None:
-                    input_params["seed"] = int(seed)
-            
+            output_format = (image_options or {}).get("output_format")
+            if output_format in ("png", "jpg"):
+                input_params["output_format"] = output_format
+
             # Обработка референсных изображений (Imagen 4 не использует image_input в том же формате — не передаём)
             processed_images: List = []
             if reference_images and len(reference_images) > 0 and current_model_key not in ("imagen-4", "imagen-4-fast", "imagen-4-ultra"):
@@ -315,11 +303,6 @@ class ReplicateService:
                     logger.info(f"[REPLICATE] Загружено {len(processed_images)} референсных изображений в порядке: 1-{len(processed_images)}")
                 else:
                     logger.warning("[REPLICATE] Не удалось обработать ни одного референсного изображения")
-            
-            # Если aspect_ratio начинается с "user", соотношение уже вычислено на фронтенде
-            # и передано как стандартное (например "16:9", "4:3" и т.д.)
-            # Nano Banana Pro поддерживает только стандартные соотношения
-            # Пользовательские соотношения конвертируются в ближайшее стандартное на фронтенде
             
             if reference_images and len(reference_images) > 0:
                 num_refs_effective = len(processed_images) if processed_images else len(reference_images)

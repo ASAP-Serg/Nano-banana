@@ -23,6 +23,7 @@ from nano_banana.generation.cost import estimate_cost_usd
 from nano_banana.generation.processor import MAX_GENERATION_RETRIES, get_fallback_model, rewrite_metadata_fields
 from nano_banana.generation.references import store_reference_images
 from nano_banana.mosaic.prompts import MODE_IMAGE_COUNT, resolve_mosaic_prompt
+from nano_banana.providers.image_parameters import image_parameters, validate_image_parameters
 from nano_banana.providers.models import DEFAULT_MODEL_ID, MODEL_REGISTRY, get_model_entry, get_provider_for_model, models_available_with_keys
 from nano_banana.queue.jobs import get_job_queue
 from nano_banana.rate_limit import check_rate_limit, client_ip_from_request
@@ -85,6 +86,7 @@ def _queue_payload(body: ImageGenerationRequest, reference_image_urls: List[str]
         "negative_prompt": body.negative_prompt,
         "generation_mode": body.generation_mode,
         "resolution": body.resolution,
+        "image_options": body.image_options,
         "aspect_ratio": body.aspect_ratio,
         "guidance_scale": body.guidance_scale,
         "num_inference_steps": body.num_inference_steps,
@@ -187,6 +189,18 @@ async def generate_image(
             job_prompt = body.prompt
             mosaic_meta = {}
 
+        capabilities = image_parameters(selected_model)
+        if not capabilities["resolutions"] and (
+            "resolution" not in body.model_fields_set or body.generation_mode == "mosaic"
+        ):
+            body = body.model_copy(update={"resolution": "auto"})
+        try:
+            validate_image_parameters(
+                selected_model, body.resolution, body.aspect_ratio, body.image_options, body.generation_mode
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
         with db_service.get_session() as session:
             active_count = (
                 session.query(Generation)
@@ -216,6 +230,7 @@ async def generate_image(
                 "status_detail": "В нашей очереди…",
                 "provider_phase": "local_queue",
                 **mosaic_meta,
+                "image_options": body.image_options,
             }
             generation = Generation(
                 user_id=user.user_id,
@@ -385,7 +400,7 @@ async def list_generations(
 @router.get("/models")
 async def get_available_models(user: Annotated[TokenPayload, Depends(auth_service.get_current_user)]):
     keys = load_user_api_keys(user.user_id)
-    unlocked = set(models_available_with_keys(keys))
+    unlocked = [key for key in models_available_with_keys(keys) if image_parameters(key)["serving"]]
     models = {}
     for key, entry in MODEL_REGISTRY.items():
         models[key] = {
@@ -394,6 +409,7 @@ async def get_available_models(user: Annotated[TokenPayload, Depends(auth_servic
             "name": entry.get("replicate_slug") or entry.get("openrouter_slug") or key,
             "providers": entry.get("providers", []),
             "color": entry.get("color", "replicate"),
+            "parameters": image_parameters(key),
             "params_profile": entry.get("params_profile", "nano"),
             "group": entry.get("group") or entry.get("color", "replicate"),
             "available": key in unlocked,

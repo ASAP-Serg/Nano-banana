@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ASPECTS, GROUP_LABELS, PROVIDER_BADGE, fileToDataUrl, toast } from "../toast.js";
+import { GROUP_LABELS, PROVIDER_BADGE, fileToDataUrl, toast } from "../toast.js";
 import GptPromptsModal from "./GptPromptsModal.jsx";
 
 const GROUP_ORDER = ["bananalab", "replicate", "openrouter"];
@@ -7,11 +7,29 @@ const GROUP_ORDER = ["bananalab", "replicate", "openrouter"];
 const MAX_REF_COUNT = 4;
 const MAX_REF_BYTES = 20 * 1024 * 1024;
 const MAX_PROMPT_LENGTH = 8000;
-const MAX_NEGATIVE_LENGTH = 2000;
+const OPTION_LABELS = { quality: "Качество", output_format: "Формат генерации", background: "Фон" };
+const VALUE_LABELS = {
+  auto: "Авто", low: "Низкое", medium: "Среднее", high: "Высокое",
+  opaque: "Непрозрачный", png: "PNG", jpeg: "JPEG", jpg: "JPEG", webp: "WebP",
+};
+
+export function settingsForModel(parameters, resolution, aspect, saved = {}) {
+  const resolutions = parameters?.resolutions || [];
+  const aspects = parameters?.aspects || ["1:1"];
+  const options = Object.fromEntries(Object.entries(parameters?.options || {}).map(([name, values]) =>
+    [name, values.includes(saved[name]) ? saved[name] : values[0]]
+  ));
+  return {
+    resolution: resolutions.includes(resolution) ? resolution : resolutions[0] || "auto",
+    aspect_ratio: aspects.includes(aspect) ? aspect : aspects[0],
+    image_options: options,
+  };
+}
 const ALLOWED_REF_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/bmp", "image/gif"]);
 
 function modelHasKey(meta, keys) {
   const ready = typeof keys?.has_bananalab_key === "boolean";
+  if (meta?.parameters?.serving === false) return false;
   if (!ready) return meta?.available !== false;
   const flag = {
     bananalab: Boolean(keys.has_bananalab_key),
@@ -102,29 +120,20 @@ const GenerateForm = forwardRef(function GenerateForm({
   const canMosaic = Boolean(user?.is_operator || user?.is_admin);
   const [modelName, setModelName] = useState(() => localStorage.getItem("nb_model") || defaultModel || "nano-banana-pro");
   const [prompt, setPrompt] = useState("");
-  const [negative, setNegative] = useState("");
+  const [imageOptions, setImageOptions] = useState({});
   const [rewrite, setRewrite] = useState(() => localStorage.getItem("nb_rewrite") === "1");
   const [enhance, setEnhance] = useState(() => localStorage.getItem("nb_enhance") === "1");
   const [showGptPrompts, setShowGptPrompts] = useState(false);
   const [resolution, setResolution] = useState("1K");
   const [aspect, setAspect] = useState("1:1");
-  const [aspectOpen, setAspectOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const [steps, setSteps] = useState(50);
-  const [guidance, setGuidance] = useState(7.5);
-  const [seed, setSeed] = useState("");
+  const supportsRefs = models[modelName]?.parameters?.references !== false;
   const [refs, setRefs] = useState([]);
   const [dragId, setDragId] = useState(null);
 
   useEffect(() => {
     if (!localStorage.getItem("nb_model") && defaultModel) setModelName(defaultModel);
   }, [defaultModel]);
-
-  useEffect(() => {
-    if ((modelName === "nano-banana" || modelName === "nano-banana-2-lite") && resolution !== "1K") {
-      setResolution("1K");
-    }
-  }, [modelName, resolution]);
 
   useEffect(() => {
     if (!models || Object.keys(models).length === 0) return;
@@ -135,25 +144,25 @@ const GenerateForm = forwardRef(function GenerateForm({
       ids.find((id) => modelHasKey(models[id], keys)) ||
       (models[defaultModel] ? defaultModel : ids[0]);
     if (!fallback || fallback === modelName) return;
+    if (models[fallback]?.parameters?.references === false) setMode("text-to-image");
     setModelName(fallback);
     localStorage.setItem("nb_model", fallback);
   }, [models, modelName, defaultModel, keys]);
 
   useEffect(() => {
-    if (!aspectOpen && !modelOpen) return undefined;
+    if (!modelOpen) return undefined;
     const close = () => {
-      setAspectOpen(false);
       setModelOpen(false);
     };
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
-  }, [aspectOpen, modelOpen]);
+  }, [modelOpen]);
 
   // Single capture listener — do not also put onPaste on drop zones (that doubled refs).
   useEffect(() => {
     const onPaste = (e) => {
       const files = imageFilesFromClipboardEvent(e);
-      if (!files.length) return;
+      if (!files.length || !supportsRefs) return;
       e.preventDefault();
       e.stopPropagation();
       void (async () => {
@@ -179,18 +188,15 @@ const GenerateForm = forwardRef(function GenerateForm({
     };
     window.addEventListener("paste", onPaste, true);
     return () => window.removeEventListener("paste", onPaste, true);
-  }, []);
+  }, [supportsRefs]);
 
   useImperativeHandle(ref, () => ({
     applyGeneration(gen, { modelOverride } = {}) {
       // Prefer the user's original text — never paste the GPT rewrite into the form.
       setPrompt(gen.original_prompt || gen.prompt || "");
-      setNegative(gen.negative_prompt || "");
+      setImageOptions(gen.image_options || {});
       setResolution(gen.resolution || "1K");
       setAspect(gen.aspect_ratio || "1:1");
-      setSteps(gen.num_inference_steps || 50);
-      setGuidance(gen.guidance_scale || 7.5);
-      setSeed(gen.seed == null ? "" : String(gen.seed));
       const nextModel = modelOverride || gen.model_name;
       if (nextModel) {
         setModelName(nextModel);
@@ -220,7 +226,8 @@ const GenerateForm = forwardRef(function GenerateForm({
         setPrompt("");
       } else {
         setRefs(urls.slice(0, MAX_REF_COUNT).map((url) => ({ id: crypto.randomUUID(), dataUrl: url, name: "ref" })));
-        setMode(urls.length || gen.generation_mode === "image-to-image" ? "image-to-image" : "text-to-image");
+        const acceptsRefs = models[nextModel || modelName]?.parameters?.references !== false;
+        setMode(acceptsRefs && (urls.length || gen.generation_mode === "image-to-image") ? "image-to-image" : "text-to-image");
       }
       // Carry GPT toggles from the reused generation into the form + prefs.
       const nextEnhance = Boolean(gen.enhance_requested ?? gen.enhance_prompt);
@@ -234,15 +241,14 @@ const GenerateForm = forwardRef(function GenerateForm({
   }));
 
   const modelEntry = models[modelName] || {};
-  const profile = modelEntry.params_profile || "nano";
-  const showStepsGuidance = !["nano", "imagen", "gpt_openrouter"].includes(profile);
-  const needsRefs = mode === "image-to-image";
-  const aspectMeta = ASPECTS.find(([v]) => v === aspect) || ASPECTS[0];
+  const parameters = modelEntry.parameters;
+  const settings = settingsForModel(parameters, resolution, aspect, imageOptions);
+  const needsRefs = mode === "image-to-image" && supportsRefs;
   const promptLength = Array.from(prompt.trim()).length;
-  const negativeLength = Array.from(negative.trim()).length;
 
   const grouped = {};
   Object.entries(models).forEach(([id, m]) => {
+    if (m.parameters?.serving === false) return;
     const key = m.group || m.color || "other";
     (grouped[key] ||= []).push([id, m]);
   });
@@ -337,6 +343,14 @@ const GenerateForm = forwardRef(function GenerateForm({
       onNeedKeys?.();
       return;
     }
+    if (!parameters?.serving) {
+      toast("Выберите доступную модель", "warning");
+      return;
+    }
+    if (mode !== "text-to-image" && !supportsRefs) {
+      toast("Выберите модель с поддержкой референсов", "warning");
+      return;
+    }
     if (mode === "mosaic") {
       const slotCount = { direct: 2, combo: 3, synthetic: 3, synthetic_combo: 4 }[mosaicKind] || 2;
       const shots = mosaicRefs.slice(0, slotCount);
@@ -352,32 +366,24 @@ const GenerateForm = forwardRef(function GenerateForm({
         model_name: modelName,
         resolution: "1K",
         aspect_ratio: "9:16",
-        guidance_scale: Number(guidance),
-        num_inference_steps: Number(steps),
-        seed: seed === "" ? null : Number(seed),
+        image_options: {},
         rewrite_prompt: false,
         enhance_prompt: false,
         reference_images: shots.map((item) => item.dataUrl),
       });
       return;
     }
-    if (promptLength > MAX_PROMPT_LENGTH || negativeLength > MAX_NEGATIVE_LENGTH) {
-      const field = promptLength > MAX_PROMPT_LENGTH ? "generate-prompt" : "generate-negative-prompt";
-      e.currentTarget.elements.namedItem(field)?.focus();
+    if (promptLength > MAX_PROMPT_LENGTH) {
+      e.currentTarget.elements.namedItem("generate-prompt")?.focus();
       toast("Сократите промпт до лимита, указанного под полем", "error");
       return;
     }
     const useRefs = mode === "image-to-image";
     await onGenerate({
       prompt,
-      negative_prompt: negative || null,
       generation_mode: mode,
       model_name: modelName,
-      resolution,
-      aspect_ratio: aspect,
-      guidance_scale: Number(guidance),
-      num_inference_steps: Number(steps),
-      seed: seed === "" ? null : Number(seed),
+      ...settings,
       rewrite_prompt: rewrite,
       enhance_prompt: enhance,
       // Refs stay in UI across tabs; only this tab's Generate sends them.
@@ -403,6 +409,7 @@ const GenerateForm = forwardRef(function GenerateForm({
             <button
               type="button"
               className={`btn ${mode === "image-to-image" ? "btn-primary" : "btn-outline-primary"}`}
+              disabled={!supportsRefs}
               onClick={() => setMode("image-to-image")}
             >
               Image-to-Image
@@ -411,6 +418,7 @@ const GenerateForm = forwardRef(function GenerateForm({
               <button
                 type="button"
                 className={`btn ${mode === "mosaic" ? "btn-primary" : "btn-outline-primary"}`}
+                disabled={!supportsRefs}
                 onClick={() => setMode("mosaic")}
               >
                 Мозаика
@@ -428,7 +436,6 @@ const GenerateForm = forwardRef(function GenerateForm({
                 aria-expanded={modelOpen}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setAspectOpen(false);
                   setModelOpen((open) => !open);
                 }}
               >
@@ -459,6 +466,7 @@ const GenerateForm = forwardRef(function GenerateForm({
                               onNeedKeys?.();
                               return;
                             }
+                            if (m.parameters?.references === false) setMode("text-to-image");
                             setModelName(id);
                             localStorage.setItem("nb_model", id);
                             setModelOpen(false);
@@ -686,84 +694,33 @@ const GenerateForm = forwardRef(function GenerateForm({
               <div className="form-text">Личные инструкции для улучшения / переписи — только ваш аккаунт.</div>
             </div>
           ) : null}
-          <PromptField
-            id="generate-negative-prompt"
-            label="Негативный промпт"
-            rows={2}
-            value={negative}
-            onChange={setNegative}
-            length={negativeLength}
-            limit={MAX_NEGATIVE_LENGTH}
-          />
           </>
           )}
-          {mode !== "mosaic" && (
-          <div className="row mb-3">
-            <div className="col-6">
-              <label className="form-label">Разрешение</label>
-              <select className="form-select" value={resolution} onChange={(e) => setResolution(e.target.value)}>
-                <option>1K</option>
-                <option disabled={modelName === "nano-banana" || modelName === "nano-banana-2-lite"}>2K</option>
-                <option disabled={modelName === "nano-banana" || modelName === "nano-banana-2-lite"}>4K</option>
-              </select>
-            </div>
-            <div className="col-6">
-              <label className="form-label">Соотношение</label>
-              <div className="custom-dropdown">
-                <div
-                  className={`custom-dropdown-selected ${aspectOpen ? "active" : ""}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setModelOpen(false);
-                    setAspectOpen((v) => !v);
-                  }}
-                >
-                  <span className="custom-dropdown-icon">
-                    <img src={aspectMeta[2]} alt="" />
-                  </span>
-                  <span className="custom-dropdown-text">{aspectMeta[1]}</span>
-                  <span className="custom-dropdown-arrow">▾</span>
-                </div>
-                <div className={`custom-dropdown-menu ${aspectOpen ? "show" : ""}`}>
-                  {ASPECTS.map(([value, label, icon]) => (
-                    <button
-                      type="button"
-                      key={value}
-                      className={`custom-dropdown-item ${value === aspect ? "selected" : ""}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setAspect(value);
-                        setAspectOpen(false);
-                      }}
-                    >
-                      <span className="custom-dropdown-item-icon">
-                        <img src={icon} alt="" />
-                      </span>
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-          )}
-          {showStepsGuidance && mode !== "mosaic" && (
-            <div className="row mb-3">
-              <div className="col-6">
-                <label className="form-label">Шаги</label>
-                <input className="form-control" type="number" value={steps} onChange={(e) => setSteps(e.target.value)} />
-              </div>
-              <div className="col-6">
-                <label className="form-label">Guidance</label>
-                <input className="form-control" type="number" step="0.5" value={guidance} onChange={(e) => setGuidance(e.target.value)} />
-              </div>
+          {mode !== "mosaic" && parameters && (
+            <div className="row g-2 mb-3">
+              {parameters.resolutions.length > 0 && (
+                <label className="col-6">Разрешение
+                  <select className="form-select" value={settings.resolution} onChange={(e) => setResolution(e.target.value)}>
+                    {parameters.resolutions.map((size) => <option key={size}>{size}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="col-6">Соотношение
+                <select className="form-select" value={settings.aspect_ratio} onChange={(e) => setAspect(e.target.value)}>
+                  {parameters.aspects.map((ratio) => <option key={ratio} value={ratio}>{VALUE_LABELS[ratio] || ratio}</option>)}
+                </select>
+              </label>
+              {Object.entries(parameters.options).map(([name, values]) => (
+                <label className="col-6" key={name}>{OPTION_LABELS[name]}
+                  <select className="form-select" value={settings.image_options[name]}
+                    onChange={(e) => setImageOptions({ ...imageOptions, [name]: e.target.value })}>
+                    {values.map((value) => <option key={value} value={value}>{VALUE_LABELS[value] || value}</option>)}
+                  </select>
+                </label>
+              ))}
             </div>
           )}
-          <div className="mb-3">
-            <label className="form-label">Seed</label>
-            <input className="form-control" type="number" value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="пусто = случайный" />
-          </div>
-          <button id="sendToGenerate" className="btn btn-primary w-100" disabled={busy}>
+          <button id="sendToGenerate" className="btn btn-primary w-100" disabled={busy || (user && !parameters?.serving)}>
             {busy ? "Отправка…" : "Сгенерировать"}
           </button>
         </form>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { isSafeMediaUrl } from "../toast.js";
 import ImageDownload from "./ImageDownload.jsx";
 
-function LightboxImage({ url, previewUrl }) {
+function LightboxImage({ url, previewUrl, onSize }) {
   const [status, setStatus] = useState("loading");
   const [attempt, setAttempt] = useState(0);
 
@@ -21,13 +21,17 @@ function LightboxImage({ url, previewUrl }) {
       ) : (
         <img key={attempt} src={url} alt="" decoding="async" fetchPriority={previewUrl ? "auto" : "high"}
           style={{ visibility: status === "ready" ? "visible" : "hidden" }}
-          onLoad={() => setStatus("ready")} onError={() => setStatus("error")} />
+          onLoad={({ currentTarget }) => {
+            onSize({ url, width: currentTarget.naturalWidth, height: currentTarget.naturalHeight });
+            setStatus("ready");
+          }} onError={() => setStatus("error")} />
       )}
     </>
   );
 }
 
 export default function Lightbox({ items, index, onClose, onIndex, showPreviews, onLoadMore, loadingMore }) {
+  const [size, setSize] = useState(null);
   const item = items[index];
   const safeUrl = item?.result_url && isSafeMediaUrl(item.result_url) ? item.result_url : "";
 
@@ -62,7 +66,7 @@ export default function Lightbox({ items, index, onClose, onIndex, showPreviews,
           ×
         </button>
         <div className="lightbox-stage">
-          {safeUrl ? <LightboxImage key={safeUrl} url={safeUrl} previewUrl={showPreviews ? `${safeUrl}?preview=1` : ""} /> : <div>Изображение недоступно</div>}
+          {safeUrl ? <LightboxImage key={safeUrl} url={safeUrl} onSize={setSize} previewUrl={showPreviews ? `${safeUrl}?preview=1` : ""} /> : <div>Изображение недоступно</div>}
         </div>
         {item.prompt && (
           <div className="lightbox-prompt" tabIndex={0} aria-label="Промпт">{item.prompt}</div>
@@ -85,6 +89,7 @@ export default function Lightbox({ items, index, onClose, onIndex, showPreviews,
           >
             {index === items.length - 1 && loadingMore ? "Загрузка…" : "Дальше ›"}
           </button>
+          {size?.url === safeUrl && <span>{size.width} × {size.height} пикс.</span>}
           {safeUrl && <ImageDownload url={safeUrl} prompt={item.prompt} />}
         </div>
       </div>

@@ -87,6 +87,7 @@ def reclaim_unlocked_jobs() -> int:
                 "prompt": gen.prompt,
                 "negative_prompt": gen.negative_prompt,
                 "resolution": gen.resolution,
+                "image_options": metadata.get("image_options") or {},
                 "aspect_ratio": gen.aspect_ratio,
                 "guidance_scale": gen.guidance_scale,
                 "num_inference_steps": gen.num_inference_steps,

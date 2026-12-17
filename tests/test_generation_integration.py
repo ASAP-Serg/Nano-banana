@@ -23,6 +23,62 @@ class TestProvider(unittest.TestCase):
 
 
 class TestImageModels(unittest.TestCase):
+    def test_openrouter_quality_survives_queue_and_reaches_image_api(self):
+        from unittest.mock import patch
+        from nano_banana.providers.image_parameters import image_parameters, validate_image_parameters
+        from nano_banana.providers.openrouter import OpenRouterService
+        from nano_banana.schemas import ImageGenerationRequest
+        from nano_banana_api.routers.images import _queue_payload
+
+        model = "gpt-image-2"
+        self.assertFalse(image_parameters(model)["resolutions"])
+        for quality in ("auto", "low", "medium", "high"):
+            options = {"quality": quality, "output_format": "png", "background": "auto"}
+            request = ImageGenerationRequest(
+                prompt="product photo", model_name=model, resolution="auto",
+                aspect_ratio="4:3", image_options=options,
+            )
+            job = _queue_payload(request, [])
+            validate_image_parameters(model, job["resolution"], job["aspect_ratio"], job["image_options"], "text-to-image")
+            with patch("nano_banana.providers.openrouter.requests.post") as post:
+                post.return_value.status_code = 200
+                post.return_value.json.return_value = {"data": [{"b64_json": "YQ=="}]}
+                result = OpenRouterService("sk-or-test").generate_image(
+                    prompt=job["prompt"], model_name=model, aspect_ratio=job["aspect_ratio"],
+                    resolution=job["resolution"], image_options=job["image_options"],
+                )
+                self.assertTrue(result["success"])
+                self.assertEqual(post.call_args.kwargs["json"], {
+                    "model": "openai/gpt-image-2", "prompt": "product photo", "n": 1,
+                    "aspect_ratio": "4:3", **options,
+                })
+        with self.assertRaises(ValueError):
+            validate_image_parameters(model, "4K", "4:3", {}, "text-to-image")
+
+    def test_replicate_only_sends_native_controls(self):
+        from unittest.mock import Mock
+        from nano_banana.providers.replicate import ReplicateService
+        from nano_banana.providers.image_parameters import validate_image_parameters
+
+        service = ReplicateService.__new__(ReplicateService)
+        service.client = Mock()
+        service.client.run.return_value = "https://replicate.delivery/test.jpg"
+        for model, resolution in [("nano-banana-pro-r8", "4K"), ("nano-banana-r8", "auto")]:
+            opts = {"output_format": "png"}
+            validate_image_parameters(model, resolution, "4:3", opts, "text-to-image")
+            service.generate_image(prompt="product", model_name=model, resolution=resolution,
+                                   aspect_ratio="4:3", image_options=opts, seed=3)
+            payload = service.client.run.call_args.kwargs["input"]
+            expected = {"prompt", "aspect_ratio", "output_format"}
+            if resolution == "4K":
+                expected.add("resolution")
+                self.assertEqual(payload["resolution"], "4K")
+            self.assertEqual(set(payload), expected)
+            self.assertEqual(payload["output_format"], "png")
+        with self.assertRaises(ValueError):
+            validate_image_parameters("nano-banana-pro-r8", "4K", "4:3", {"quality": "high"}, "text-to-image")
+
+
     def test_gpt_model_requires_openrouter(self):
         from nano_banana.providers.models import get_provider_for_model, select_api_key_for_model
 

@@ -102,8 +102,12 @@ export default function ParamsModal({ item, onClose }) {
           );
         })()}
         <p>
-          <strong>Разрешение / кадр:</strong> {item.resolution || "—"} · {item.aspect_ratio || "—"}
+          <strong>Кадр в форме:</strong> {item.aspect_ratio || "—"}
+          {item.resolution && item.resolution !== "auto" && item.provider !== "openrouter" && !item.model_name?.startsWith("gpt-") &&
+            <> · {item.resolution}</>}
         </p>
+        {item.image_options?.quality && <p><strong>Качество:</strong> {{ auto: "Авто", low: "Низкое", medium: "Среднее", high: "Высокое" }[item.image_options.quality]}</p>}
+        {item.image_options?.output_format && <p><strong>Формат генерации:</strong> {item.image_options.output_format.toUpperCase()}</p>}
         <p>
           <strong>Статус:</strong> {item.status}
           {!done && item.status_detail ? ` · ${item.status_detail}` : ""}

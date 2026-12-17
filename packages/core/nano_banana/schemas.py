@@ -2,17 +2,19 @@
 Схемы данных для Nano Banana Pro API
 """
 import re
-from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
+
+from nano_banana.providers.image_parameters import GPT_ASPECTS, WIDE
 
 MAX_PROMPT_LENGTH = 8000
 MAX_NEGATIVE_PROMPT_LENGTH = 2000
 MAX_GPT_SYSTEM_PROMPT_LENGTH = 6000
 MAX_REFERENCE_IMAGES = 4
 MAX_MODEL_NAME_LENGTH = 64
-ALLOWED_RESOLUTIONS = frozenset({"1K", "2K", "4K"})
-ALLOWED_ASPECT_RATIOS = frozenset({"1:1", "16:9", "9:16", "4:3", "3:4", "21:9", "5:4", "2:3"})
+ALLOWED_RESOLUTIONS = frozenset({"auto", "1K", "2K", "4K"})
+ALLOWED_ASPECT_RATIOS = frozenset((*GPT_ASPECTS, *WIDE))
 ALLOWED_GENERATION_MODES = frozenset({"text-to-image", "image-to-image", "mosaic"})
 
 # Discord-style: nick#1234 (nick 2–28, tag exactly 4 digits).
@@ -392,6 +394,7 @@ class ImageGenerationRequest(BaseModel):
     negative_prompt: Optional[str] = None
     generation_mode: str = "text-to-image"
     resolution: str = "1K"
+    image_options: dict[str, str] = Field(default_factory=dict, max_length=4)
     aspect_ratio: str = "1:1"
     guidance_scale: float = 7.5
     num_inference_steps: int = 50
@@ -518,6 +521,7 @@ class ImageGenerationResponse(BaseModel):
     message: Optional[str] = None
 
 class ImageResponse(BaseModel):
+    image_options: dict[str, str] = Field(default_factory=dict)
     id: int
     user_id: int
     prompt: str

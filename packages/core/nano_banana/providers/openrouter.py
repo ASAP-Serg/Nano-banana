@@ -20,13 +20,13 @@ from nano_banana.providers.gpt_prompt_safety import (
     clamp_temperature,
     resolve_system_prompt,
 )
+from nano_banana.providers.image_parameters import GPT_OPTIONS
 from nano_banana.providers.models import get_model_entry, openrouter_slug
 
 logger = logging.getLogger(__name__)
 
 OPENROUTER_IMAGES_URL = "https://openrouter.ai/api/v1/images"
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-OPENROUTER_ALLOWED_ASPECTS = frozenset({"1:1", "3:2", "2:3", "auto"})
 
 # Concise English system prompts (fewer tokens; role + hard rules + output contract).
 PROMPT_REWRITE_AFTER_BLOCK_SYSTEM = (
@@ -70,17 +70,6 @@ GPT_CHAT_MODEL_CHOICES: tuple[str, ...] = (
     "anthropic/claude-3.5-sonnet",
     "anthropic/claude-sonnet-4",
 )
-
-
-def _map_aspect_ratio(aspect_ratio: str) -> str:
-    ratio = (aspect_ratio or "1:1").strip()
-    if ratio in OPENROUTER_ALLOWED_ASPECTS:
-        return ratio
-    if ratio in {"16:9", "4:3", "21:9", "5:4"}:
-        return "3:2"
-    if ratio in {"9:16", "3:4", "2:3"}:
-        return "2:3"
-    return "auto"
 
 
 def _build_input_references(reference_images: Optional[List[Any]]) -> List[dict]:
@@ -138,6 +127,7 @@ class OpenRouterService:
         seed: Optional[int] = None,
         reference_images: Optional[List] = None,
         model_name: Optional[str] = None,
+        image_options: Optional[dict] = None,
     ) -> Dict[str, Any]:
         _ = (negative_prompt, resolution, guidance_scale, num_inference_steps, seed)
         entry = get_model_entry(model_name)
@@ -151,9 +141,13 @@ class OpenRouterService:
         payload: Dict[str, Any] = {
             "model": slug,
             "prompt": prompt,
-            "aspect_ratio": _map_aspect_ratio(aspect_ratio),
+            "aspect_ratio": aspect_ratio,
             "n": 1,
         }
+        for name, value in (image_options or {}).items():
+            if value not in GPT_OPTIONS.get(name, ()):
+                return {"success": False, "error": f"Недопустимый параметр OpenRouter: {name}"}
+            payload[name] = value
         refs = _build_input_references(reference_images)
         if refs:
             payload["input_references"] = refs

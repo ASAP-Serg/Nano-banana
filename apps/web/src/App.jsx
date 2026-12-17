@@ -3,7 +3,7 @@ import { api, clearLegacyToken } from "./api.js";
 import { isSafeMediaUrl, toast } from "./toast.js";
 import Navbar from "./components/Navbar.jsx";
 import StatusBar from "./components/StatusBar.jsx";
-import GenerateForm from "./components/GenerateForm.jsx";
+import GenerateForm, { settingsForModel } from "./components/GenerateForm.jsx";
 import Gallery from "./components/Gallery.jsx";
 import AdminPanel from "./components/AdminPanel.jsx";
 import AuthModals from "./components/AuthModals.jsx";
@@ -492,8 +492,7 @@ export default function App() {
         negative_prompt: gen.negative_prompt || null,
         generation_mode: gen.generation_mode || "text-to-image",
         model_name: item.fallback_model,
-        resolution: gen.resolution || "1K",
-        aspect_ratio: gen.aspect_ratio || "1:1",
+        ...settingsForModel(models[item.fallback_model]?.parameters, gen.resolution, gen.aspect_ratio, gen.image_options),
         guidance_scale: Number.isFinite(Number(gen.guidance_scale)) ? Number(gen.guidance_scale) : 7.5,
         num_inference_steps: Number.isFinite(Number(gen.num_inference_steps)) ? Number(gen.num_inference_steps) : 50,
         seed: gen.seed ?? null,
