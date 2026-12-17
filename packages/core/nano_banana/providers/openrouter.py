@@ -20,7 +20,7 @@ from nano_banana.providers.gpt_prompt_safety import (
     clamp_temperature,
     resolve_system_prompt,
 )
-from nano_banana.providers.image_parameters import GPT_OPTIONS
+from nano_banana.providers.image_parameters import image_parameters, validate_image_options
 from nano_banana.providers.models import get_model_entry, openrouter_slug
 
 logger = logging.getLogger(__name__)
@@ -144,10 +144,16 @@ class OpenRouterService:
             "aspect_ratio": aspect_ratio,
             "n": 1,
         }
-        for name, value in (image_options or {}).items():
-            if value not in GPT_OPTIONS.get(name, ()):
-                return {"success": False, "error": f"Недопустимый параметр OpenRouter: {name}"}
-            payload[name] = value
+        options = dict(image_options or {})
+        try:
+            validate_image_options(model_name, image_parameters(model_name), options)
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
+        if "complexity" in options:
+            payload["provider"] = {"options": {"openai": {"complexity": options.pop("complexity")}}}
+        if "output_compression" in options:
+            options["output_compression"] = int(options["output_compression"])
+        payload.update(options)
         refs = _build_input_references(reference_images)
         if refs:
             payload["input_references"] = refs

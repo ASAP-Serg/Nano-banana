@@ -21,6 +21,7 @@ export default function ImageDownload({ url, prompt, compact = false }) {
         value={format} onChange={(event) => setFormat(event.target.value)} disabled={busy}>
         <option value="png">PNG</option>
         <option value="jpg">JPEG</option>
+        <option value="webp">WebP</option>
         <option value="original">Оригинал</option>
       </select>
       <button type="button" disabled={busy} onClick={handleDownload}

@@ -394,7 +394,7 @@ class ImageGenerationRequest(BaseModel):
     negative_prompt: Optional[str] = None
     generation_mode: str = "text-to-image"
     resolution: str = "1K"
-    image_options: dict[str, str] = Field(default_factory=dict, max_length=4)
+    image_options: dict[str, str] = Field(default_factory=dict, max_length=5)
     aspect_ratio: str = "1:1"
     guidance_scale: float = 7.5
     num_inference_steps: int = 50

@@ -78,11 +78,16 @@ export function isSafeMediaUrl(url) {
   }
 }
 
-function downloadFileUrl(imageUrl) {
+function downloadFileUrl(imageUrl, format) {
   try {
     const u = new URL(imageUrl, window.location.origin);
     if (/^\/api\/v1\/images\/\d+\/file\/?$/.test(u.pathname)) {
       u.searchParams.set("download", "1");
+      if (format === "webp") {
+        const probe = document.createElement("canvas");
+        probe.width = probe.height = 1;
+        if (!probe.toDataURL("image/webp").startsWith("data:image/webp")) u.searchParams.set("webp", "true");
+      }
       return `${u.pathname}${u.search}`;
     }
   } catch {
@@ -117,7 +122,8 @@ function triggerBlobDownload(blob, prompt) {
 
 async function exportImage(blob, format) {
   if (format === "original") return blob;
-  const mime = format === "png" ? "image/png" : "image/jpeg";
+  const mime = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" }[format];
+  if (!mime) throw new Error("Неизвестный формат скачивания");
   if (blob.type === mime) return blob;
 
   const url = URL.createObjectURL(blob);
@@ -150,7 +156,7 @@ export async function downloadImage(imageUrl, prompt, format = "png") {
     return;
   }
   try {
-    const response = await fetch(downloadFileUrl(imageUrl), {
+    const response = await fetch(downloadFileUrl(imageUrl, format), {
       credentials: "include",
       headers: { Accept: "image/*,*/*" },
     });

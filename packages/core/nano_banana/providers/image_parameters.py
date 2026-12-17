@@ -30,7 +30,16 @@ def image_parameters(model: str) -> dict:
         resolutions = ("1K",) if model in {"nano-banana", "nano-banana-2-lite"} else RESOLUTIONS
     elif provider == "openrouter":
         aspects = GPT_ASPECTS
-        options = GPT_OPTIONS
+        profile = entry["openrouter_profile"]
+        if profile == "5.4":
+            aspects = (*STANDARD, "auto")
+        options = dict(GPT_OPTIONS)
+        if profile in {"2.5", "2.6"}:
+            options["quality"] = (*options["quality"], "xhigh", "max")
+            options["background"] = ("auto", "opaque", "transparent")
+        if profile == "2.6":
+            options["output_format"] = (*options["output_format"], "gif")
+            options["complexity"] = ("high", "medium", "low")
     elif provider == "replicate":
         options = REPLICATE_OPTIONS
         if model.startswith("imagen-4"):
@@ -42,6 +51,7 @@ def image_parameters(model: str) -> dict:
                 aspects = (*STANDARD, *WIDE)
     return {
         "resolutions": resolutions, "aspects": aspects, "options": options,
+        "compression_formats": ("jpeg", "webp") if provider == "openrouter" else (),
         "references": references, "serving": bool(entry) and model not in UNAVAILABLE,
     }
 
@@ -59,6 +69,19 @@ def validate_image_parameters(model, resolution, aspect, options, mode):
         raise ValueError(f"Для {model} доступны разрешения: {', '.join(supported)}")
     if not supported and resolution not in (None, "auto"):
         raise ValueError("У модели нет выбора разрешения. Обновите форму генерации.")
+    validate_image_options(model, params, options)
+
+
+def validate_image_options(model, params, options):
+    output_format = options.get("output_format", "png")
+    if options.get("background") == "transparent" and output_format not in {"png", "webp"}:
+        raise ValueError("Для прозрачного фона выберите PNG или WebP")
     for name, value in options.items():
+        if name == "output_compression":
+            if output_format not in params["compression_formats"]:
+                raise ValueError("Сжатие доступно для JPEG и WebP этой модели")
+            if not isinstance(value, str) or not value.isascii() or not value.isdecimal() or len(value) > 3 or int(value) > 100:
+                raise ValueError("Укажите сжатие от 0 до 100")
+            continue
         if value not in params["options"].get(name, ()):
             raise ValueError(f"Модель {model} не поддерживает выбранный параметр {name}")

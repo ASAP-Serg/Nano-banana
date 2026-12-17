@@ -130,47 +130,31 @@ MODEL_REGISTRY: Dict[str, dict] = {
         "params_profile": "imagen",
         "replicate_slug": "google/imagen-4-ultra",
     },
-    "gpt-image-2": {
-        "display_name": "GPT Image 2",
-        "description": "Флагман OpenAI Image API — максимальное качество и редактирование",
-        "providers": ["openrouter"],
-        "provider_priority": ["openrouter"],
-        "color": "openrouter",
-        "group": "openrouter",
-        "params_profile": "gpt_openrouter",
-        "openrouter_slug": "openai/gpt-image-2",
-    },
-    "gpt-image-1-mini": {
-        "display_name": "GPT Image 1 Mini",
-        "description": "Бюджетная dedicated Image API — быстро и дёшево",
-        "providers": ["openrouter"],
-        "provider_priority": ["openrouter"],
-        "color": "openrouter",
-        "group": "openrouter",
-        "params_profile": "gpt_openrouter",
-        "openrouter_slug": "openai/gpt-image-1-mini",
-    },
-    "gpt-5-image": {
-        "display_name": "GPT-5 Image",
-        "description": "GPT-5 через LLM-маршрут OpenRouter (prompt + референсы)",
-        "providers": ["openrouter"],
-        "provider_priority": ["openrouter"],
-        "color": "openrouter",
-        "group": "openrouter",
-        "params_profile": "gpt_openrouter",
-        "openrouter_slug": "openai/gpt-5-image",
-    },
-    "gpt-5-image-mini": {
-        "display_name": "GPT-5 Image Mini",
-        "description": "Облегчённый GPT-5 Image через OpenRouter",
-        "providers": ["openrouter"],
-        "provider_priority": ["openrouter"],
-        "color": "openrouter",
-        "group": "openrouter",
-        "params_profile": "gpt_openrouter",
-        "openrouter_slug": "openai/gpt-5-image-mini",
-    },
 }
+
+# Native Image API model IDs. Historical entries remain valid for saved generations.
+for model_id, title, profile, description in (
+    ("gpt-image-2", "GPT Image 2", "2", "Генерация изображений и редактирование по референсу."),
+    ("gpt-image-2.6-sunburst", "GPT Image 2.6 Sunburst", "2.6", "Детализированные композиции и точное редактирование."),
+    ("gpt-image-2.6-flare", "GPT Image 2.6 Flare", "2.6", "Быстрая генерация и редактирование."),
+    ("gpt-image-2.5-sunburst", "GPT Image 2.5 Sunburst", "2.5", "Точное редактирование и работа с деталями."),
+    ("gpt-image-2.5-flare", "GPT Image 2.5 Flare", "2.5", "Быстрая генерация серии 2.5."),
+    ("gpt-5.4-image-2", "GPT-5.4 Image 2", "5.4", "Генерация изображений через GPT-5.4."),
+    ("gpt-image-1-mini", "GPT Image 1 Mini", "legacy", "Архивная модель."),
+    ("gpt-5-image", "GPT-5 Image", "legacy", "Архивная модель."),
+    ("gpt-5-image-mini", "GPT-5 Image Mini", "legacy", "Архивная модель."),
+):
+    MODEL_REGISTRY[model_id] = {
+        "display_name": title,
+        "description": description,
+        "providers": ["openrouter"],
+        "provider_priority": ["openrouter"],
+        "color": "openrouter",
+        "group": "openrouter",
+        "params_profile": "gpt_openrouter",
+        "openrouter_slug": f"openai/{model_id}",
+        "openrouter_profile": profile,
+    }
 
 DEFAULT_MODEL_ID = "nano-banana-pro"
 

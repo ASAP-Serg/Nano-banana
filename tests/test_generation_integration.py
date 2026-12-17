@@ -55,6 +55,64 @@ class TestImageModels(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_image_parameters(model, "4K", "4:3", {}, "text-to-image")
 
+    def test_openrouter_model_profiles_reach_native_endpoint(self):
+        from unittest.mock import patch
+        from nano_banana.providers.image_parameters import image_parameters, validate_image_parameters
+        from nano_banana.providers.models import MODEL_REGISTRY
+        from nano_banana.providers.openrouter import OpenRouterService
+
+        active = {mid for mid, entry in MODEL_REGISTRY.items()
+                  if entry["group"] == "openrouter" and image_parameters(mid)["serving"]}
+        cases = {
+            "gpt-image-2.6-flare": ("max", "gif"), "gpt-image-2.6-sunburst": ("xhigh", "webp"),
+            "gpt-image-2.5-flare": ("max", "png"), "gpt-image-2.5-sunburst": ("xhigh", "jpeg"),
+            "gpt-image-2": ("high", "png"), "gpt-5.4-image-2": ("high", "jpeg"),
+        }
+        self.assertEqual(active, set(cases))
+        for model, (quality, fmt) in cases.items():
+            params = image_parameters(model)
+            options = {"quality": quality, "output_format": fmt}
+            expected = {"quality": quality, "output_format": fmt}
+            if "complexity" in params["options"]:
+                options["complexity"] = "medium"
+                expected["provider"] = {"options": {"openai": {"complexity": "medium"}}}
+            if fmt in params["compression_formats"]:
+                options["output_compression"] = "0"
+                expected["output_compression"] = 0
+            with self.subTest(model=model), patch("nano_banana.providers.openrouter.requests.post") as post:
+                post.return_value.status_code = 200
+                post.return_value.json.return_value = {"data": [{"b64_json": "YQ=="}]}
+                validate_image_parameters(model, "auto", "4:3", options, "text-to-image")
+                result = OpenRouterService("sk-or-test").generate_image(
+                    prompt="photo", aspect_ratio="4:3", model_name=model, image_options=options,
+                )
+                self.assertTrue(result["success"])
+                self.assertEqual(post.call_args.kwargs["json"], {
+                    "model": "openai/" + model, "aspect_ratio": "4:3", "prompt": "photo", "n": 1, **expected,
+                })
+        for model, aspect, opts in (
+            ("gpt-image-2", "1:1", {"quality": "max"}),
+            ("gpt-5.4-image-2", "1:3", {}),
+            ("gpt-image-2.5-flare", "1:1", {"complexity": "high"}),
+            ("gpt-image-2.6-flare", "1:1", {"output_format": "jpeg", "background": "transparent"}),
+            ("gpt-image-2.6-flare", "1:1", {"output_format": "jpeg", "output_compression": "101"}),
+        ):
+            with self.subTest(model=model, options=opts), self.assertRaises(ValueError):
+                validate_image_parameters(model, "auto", aspect, opts, "text-to-image")
+
+    def test_webp_download_preserves_dimensions_and_alpha(self):
+        from io import BytesIO
+        from PIL import Image
+        from nano_banana_api.routers.images import _webp_download
+
+        original = BytesIO()
+        Image.new("RGBA", (81, 23), (20, 40, 60, 127)).save(original, "PNG")
+        encoded = _webp_download(original.getvalue())
+        with Image.open(BytesIO(encoded)) as result:
+            self.assertEqual((result.format, result.size), ("WEBP", (81, 23)))
+            self.assertEqual(result.getpixel((1, 1))[3], 127)
+        self.assertEqual(_webp_download(encoded), encoded)
+
     def test_replicate_only_sends_native_controls(self):
         from unittest.mock import Mock
         from nano_banana.providers.replicate import ReplicateService

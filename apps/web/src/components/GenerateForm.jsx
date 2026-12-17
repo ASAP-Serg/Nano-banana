@@ -1,5 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { GROUP_LABELS, PROVIDER_BADGE, fileToDataUrl, toast } from "../toast.js";
+import AspectPicker from "./AspectPicker.jsx";
+import { OPTION_LABELS, imageOptionLabel } from "../imageOptions.js";
 import GptPromptsModal from "./GptPromptsModal.jsx";
 
 const GROUP_ORDER = ["bananalab", "replicate", "openrouter"];
@@ -7,18 +9,18 @@ const GROUP_ORDER = ["bananalab", "replicate", "openrouter"];
 const MAX_REF_COUNT = 4;
 const MAX_REF_BYTES = 20 * 1024 * 1024;
 const MAX_PROMPT_LENGTH = 8000;
-const OPTION_LABELS = { quality: "Качество", output_format: "Формат генерации", background: "Фон" };
-const VALUE_LABELS = {
-  auto: "Авто", low: "Низкое", medium: "Среднее", high: "Высокое",
-  opaque: "Непрозрачный", png: "PNG", jpeg: "JPEG", jpg: "JPEG", webp: "WebP",
-};
-
 export function settingsForModel(parameters, resolution, aspect, saved = {}) {
   const resolutions = parameters?.resolutions || [];
   const aspects = parameters?.aspects || ["1:1"];
   const options = Object.fromEntries(Object.entries(parameters?.options || {}).map(([name, values]) =>
     [name, values.includes(saved[name]) ? saved[name] : values[0]]
   ));
+  if (options.background === "transparent" && !["png", "webp"].includes(options.output_format)) {
+    options.background = "auto";
+  }
+  if (parameters?.compression_formats?.includes(options.output_format) && saved.output_compression != null && saved.output_compression !== "") {
+    options.output_compression = String(saved.output_compression);
+  }
   return {
     resolution: resolutions.includes(resolution) ? resolution : resolutions[0] || "auto",
     aspect_ratio: aspects.includes(aspect) ? aspect : aspects[0],
@@ -705,19 +707,27 @@ const GenerateForm = forwardRef(function GenerateForm({
                   </select>
                 </label>
               )}
-              <label className="col-6">Соотношение
-                <select className="form-select" value={settings.aspect_ratio} onChange={(e) => setAspect(e.target.value)}>
-                  {parameters.aspects.map((ratio) => <option key={ratio} value={ratio}>{VALUE_LABELS[ratio] || ratio}</option>)}
-                </select>
-              </label>
+              <AspectPicker ratios={parameters.aspects} value={settings.aspect_ratio} onChange={setAspect} />
               {Object.entries(parameters.options).map(([name, values]) => (
                 <label className="col-6" key={name}>{OPTION_LABELS[name]}
                   <select className="form-select" value={settings.image_options[name]}
                     onChange={(e) => setImageOptions({ ...imageOptions, [name]: e.target.value })}>
-                    {values.map((value) => <option key={value} value={value}>{VALUE_LABELS[value] || value}</option>)}
+                    {values.map((value) => (
+                      <option key={value} value={value}
+                        disabled={value === "transparent" && !["png", "webp"].includes(settings.image_options.output_format)}>
+                        {imageOptionLabel(name, value)}
+                      </option>
+                    ))}
                   </select>
                 </label>
               ))}
+              {parameters.compression_formats?.includes(settings.image_options.output_format) && (
+                <label className="col-6">Сжатие, %
+                  <input className="form-control" type="number" min="0" max="100" step="1" placeholder="Авто"
+                    value={settings.image_options.output_compression ?? ""}
+                    onChange={(e) => setImageOptions({ ...imageOptions, output_compression: e.target.value })} />
+                </label>
+              )}
             </div>
           )}
           <button id="sendToGenerate" className="btn btn-primary w-100" disabled={busy || (user && !parameters?.serving)}>

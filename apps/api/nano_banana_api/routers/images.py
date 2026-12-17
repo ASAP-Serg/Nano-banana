@@ -508,6 +508,17 @@ def _gallery_preview(source: str) -> bytes:
             return output.getvalue()
 
 
+def _webp_download(data: bytes) -> bytes:
+    if image_file_type(data)[0] == "image/webp":
+        return data
+    with Image.open(BytesIO(data)) as image:
+        if image.width * image.height > 32_000_000:
+            raise ValueError("Изображение слишком велико для конвертации")
+        with BytesIO() as output:
+            ImageOps.exif_transpose(image).convert("RGBA").save(output, "WEBP", quality=95, method=2)
+            return output.getvalue()
+
+
 @router.get("/{generation_id}/file")
 def get_generation_file(
     generation_id: int,
@@ -515,6 +526,7 @@ def get_generation_file(
     user: Annotated[TokenPayload, Depends(auth_service.get_current_user)],
     download: bool = False,
     preview: bool = False,
+    webp: bool = False,
 ):
     check_rate_limit(
         "media-file",
@@ -538,6 +550,8 @@ def get_generation_file(
 
     preview = preview and not download
     variant = "preview-640-v1" if preview else "download-v2" if download else "inline-v2"
+    if download and webp:
+        variant = "download-webp-v1"
     # Result objects use unique storage keys. Renew authorization before serving a cached copy.
     etag = '"' + sha256(f"{variant}:{source}".encode()).hexdigest() + '"'
     cache_headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
@@ -554,7 +568,13 @@ def get_generation_file(
 
     got = _minio_bytes(source)
     if got:
-        response = _media_bytes_response(got[0], got[1], download=download)
+        data, content_type = got
+        if download and webp:
+            try:
+                data, content_type = _webp_download(data), "image/webp"
+            except (ValueError, OSError, Image.DecompressionBombError) as exc:
+                raise HTTPException(status_code=422, detail="Не удалось сохранить в WebP") from exc
+        response = _media_bytes_response(data, content_type, download=download)
         response.headers.update(cache_headers)
         return response
 

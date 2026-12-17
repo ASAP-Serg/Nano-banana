@@ -1,3 +1,4 @@
+import { OPTION_LABELS, imageOptionLabel } from "../imageOptions.js";
 import { copyText, formatUsd, PROVIDER_BADGE } from "../toast.js";
 
 function inferProvider(item) {
@@ -106,8 +107,9 @@ export default function ParamsModal({ item, onClose }) {
           {item.resolution && item.resolution !== "auto" && item.provider !== "openrouter" && !item.model_name?.startsWith("gpt-") &&
             <> · {item.resolution}</>}
         </p>
-        {item.image_options?.quality && <p><strong>Качество:</strong> {{ auto: "Авто", low: "Низкое", medium: "Среднее", high: "Высокое" }[item.image_options.quality]}</p>}
-        {item.image_options?.output_format && <p><strong>Формат генерации:</strong> {item.image_options.output_format.toUpperCase()}</p>}
+        {Object.entries(item.image_options || {}).filter(([name]) => OPTION_LABELS[name]).map(([name, value]) => (
+          <p key={name}><strong>{OPTION_LABELS[name]}:</strong> {imageOptionLabel(name, value)}</p>
+        ))}
         <p>
           <strong>Статус:</strong> {item.status}
           {!done && item.status_detail ? ` · ${item.status_detail}` : ""}
