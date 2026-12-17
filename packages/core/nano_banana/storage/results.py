@@ -12,6 +12,7 @@ import urllib3
 from urllib3.exceptions import HTTPError, MaxRetryError
 
 from nano_banana.security import generate_storage_object_name, resolve_public_ip
+from nano_banana.storage.media import image_file_type
 
 if TYPE_CHECKING:
     from nano_banana.storage.s3 import MinioService
@@ -415,5 +416,6 @@ def persist_generation_result(
     if not payload:
         return None
 
-    filename = generate_storage_object_name("results", "jpg")
-    return minio.upload_image(payload, filename, "image/jpeg")
+    content_type, extension = image_file_type(payload)
+    filename = generate_storage_object_name("results", extension)
+    return minio.upload_image(payload, filename, content_type)

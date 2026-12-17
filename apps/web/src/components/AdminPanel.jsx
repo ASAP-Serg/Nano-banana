@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { copyText, downloadImage, formatUsd, isSafeMediaUrl, shortJobId, toast } from "../toast.js";
-import { IconDownload, IconToForm } from "../icons.jsx";
+import { copyText, formatUsd, isSafeMediaUrl, shortJobId, toast } from "../toast.js";
+import { IconToForm } from "../icons.jsx";
+import ImageDownload from "./ImageDownload.jsx";
 import Lightbox from "./Lightbox.jsx";
 import Modal from "./Modal.jsx";
 
@@ -560,14 +561,7 @@ export default function AdminPanel({ onClose, onInsertToForm, currentUser }) {
                       <div className="text-muted">{g.prompt}</div>
                       <div className="d-flex flex-wrap gap-1 mt-2">
                         {g.result_url && isSafeMediaUrl(g.result_url) ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-2"
-                            onClick={() => downloadImage(g.result_url, g.prompt)}
-                          >
-                            <IconDownload />
-                            Скачать
-                          </button>
+                          <ImageDownload url={g.result_url} prompt={g.prompt} />
                         ) : null}
                         <button
                           type="button"

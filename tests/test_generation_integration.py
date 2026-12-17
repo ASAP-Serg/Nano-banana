@@ -245,6 +245,29 @@ class TestSecurityHelpers(unittest.TestCase):
 
 
 class TestResultStorage(unittest.TestCase):
+    def test_png_is_stored_and_served_as_png_even_with_legacy_jpeg_metadata(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+
+        from PIL import Image
+        from nano_banana.storage.results import persist_generation_result
+        from nano_banana_api.routers.images import _media_bytes_response
+
+        image = BytesIO()
+        Image.new("RGBA", (32, 32)).save(image, format="PNG", compress_level=0)
+        data = image.getvalue()
+        storage = Mock()
+        persist_generation_result(storage, {"image_data": data})
+        payload, name, mime = storage.upload_image.call_args.args
+        self.assertEqual(payload, data)
+        self.assertTrue(name.endswith(".png"))
+        self.assertEqual(mime, "image/png")
+
+        response = _media_bytes_response(data, "image/jpeg", download=True)
+        self.assertEqual(response.body, data)
+        self.assertEqual(response.headers["Content-Type"], "image/png")
+        self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="nano-banana.png"')
+
     def test_persist_prefers_image_data(self):
         from unittest.mock import MagicMock
         from nano_banana.storage.results import persist_generation_result

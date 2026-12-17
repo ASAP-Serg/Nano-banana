@@ -4,6 +4,21 @@ from __future__ import annotations
 from typing import List, Optional
 
 
+def image_file_type(data: bytes, stored_type: str = "image/jpeg") -> tuple[str, str]:
+    """Prefer the file signature: older results were all labelled image/jpeg."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg", "jpg"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp", "webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif", "gif"
+    if stored_type in {"image/png", "image/webp", "image/gif"}:
+        return stored_type, stored_type[6:]
+    return "image/jpeg", "jpg"
+
+
 def generation_file_url(generation_id: int) -> str:
     return f"/api/v1/images/{int(generation_id)}/file"
 

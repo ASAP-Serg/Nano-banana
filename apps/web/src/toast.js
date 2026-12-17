@@ -91,28 +91,60 @@ function downloadFileUrl(imageUrl) {
   return imageUrl;
 }
 
-function downloadFilename(prompt) {
+function downloadFilename(prompt, extension) {
   const sanitized = (prompt || "image")
     .substring(0, 50)
     .replace(/[^\p{L}\p{N}\s-]/gu, "")
     .replace(/\s+/g, "_")
     .toLowerCase();
   const timestamp = new Date().toISOString().slice(0, 19).replace(/[:-]/g, "").replace("T", "_");
-  return `nano_banana_${sanitized}_${timestamp}.jpg`;
+  return `nano_banana_${sanitized}_${timestamp}.${extension}`;
 }
 
 function triggerBlobDownload(blob, prompt) {
+  const extensions = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+  const extension = extensions[blob.type];
+  if (!extension) throw new Error("Неизвестный формат изображения");
   const url = window.URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = downloadFilename(prompt);
+  a.download = downloadFilename(prompt, extension);
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.URL.revokeObjectURL(url);
+  window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 }
 
-export async function downloadImage(imageUrl, prompt) {
+async function exportImage(blob, format) {
+  if (format === "original") return blob;
+  const mime = format === "png" ? "image/png" : "image/jpeg";
+  if (blob.type === mime) return blob;
+
+  const url = URL.createObjectURL(blob);
+  const canvas = document.createElement("canvas");
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Не удалось подготовить изображение");
+    if (mime === "image/jpeg") {
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(img, 0, 0);
+    const encoded = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.95));
+    if (encoded?.type !== mime) throw new Error("Не удалось сохранить в выбранном формате");
+    return encoded;
+  } finally {
+    URL.revokeObjectURL(url);
+    canvas.width = canvas.height = 0;
+  }
+}
+
+export async function downloadImage(imageUrl, prompt, format = "png") {
   if (!isSafeMediaUrl(imageUrl)) {
     toast("Некорректная ссылка на изображение", "error");
     return;
@@ -132,7 +164,7 @@ export async function downloadImage(imageUrl, prompt) {
       }
       throw new Error(detail);
     }
-    const blob = await response.blob();
+    const blob = await exportImage(await response.blob(), format);
     triggerBlobDownload(blob, prompt);
     toast("Изображение скачано");
   } catch (err) {

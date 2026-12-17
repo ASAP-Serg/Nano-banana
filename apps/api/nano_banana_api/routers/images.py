@@ -28,7 +28,7 @@ from nano_banana.queue.jobs import get_job_queue
 from nano_banana.rate_limit import check_rate_limit, client_ip_from_request
 from nano_banana.schemas import ImageGenerationRequest, ImageGenerationResponse, ImageResponse
 from nano_banana.status.services import build_provider_status, build_public_service_status
-from nano_banana.storage.media import client_reference_urls, client_result_url
+from nano_banana.storage.media import client_reference_urls, client_result_url, image_file_type
 from nano_banana.storage.s3 import MinioService
 from nano_banana.tokens import TokenPayload
 
@@ -452,11 +452,12 @@ def _load_accessible_generation(session, generation_id: int, user: TokenPayload)
 
 
 def _media_bytes_response(data: bytes, content_type: str, *, download: bool = False) -> Response:
+    content_type, extension = image_file_type(data, content_type)
     disposition = "attachment" if download else "inline"
-    filename = '; filename="nano-banana.jpg"' if download else ""
+    filename = f'; filename="nano-banana.{extension}"' if download else ""
     return Response(
         content=data,
-        media_type=content_type or "image/jpeg",
+        media_type=content_type,
         headers={
             "Cache-Control": "private, max-age=60",
             "X-Content-Type-Options": "nosniff",
@@ -520,7 +521,7 @@ def get_generation_file(
             raise HTTPException(status_code=404, detail="Генерация не найдена")
 
     preview = preview and not download
-    variant = "preview-640-v1" if preview else "download" if download else "inline"
+    variant = "preview-640-v1" if preview else "download-v2" if download else "inline-v2"
     # Result objects use unique storage keys. Renew authorization before serving a cached copy.
     etag = '"' + sha256(f"{variant}:{source}".encode()).hexdigest() + '"'
     cache_headers = {"ETag": etag, "Cache-Control": "private, no-cache"}

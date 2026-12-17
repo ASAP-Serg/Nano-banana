@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { downloadImage, isSafeMediaUrl } from "../toast.js";
-import { IconDownload } from "../icons.jsx";
+import { isSafeMediaUrl } from "../toast.js";
+import ImageDownload from "./ImageDownload.jsx";
 
 function LightboxImage({ url, previewUrl }) {
   const [status, setStatus] = useState("loading");
@@ -35,6 +35,7 @@ export default function Lightbox({ items, index, onClose, onIndex, showPreviews,
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e) => {
+      if (e.target instanceof HTMLSelectElement) return;
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowLeft") onIndex(Math.max(0, index - 1));
       if (e.key === "ArrowRight") {
@@ -84,10 +85,7 @@ export default function Lightbox({ items, index, onClose, onIndex, showPreviews,
           >
             {index === items.length - 1 && loadingMore ? "Загрузка…" : "Дальше ›"}
           </button>
-          {safeUrl && <button type="button" className="btn btn-sm btn-success d-inline-flex align-items-center gap-2" onClick={() => downloadImage(safeUrl, item.prompt)}>
-            <IconDownload />
-            Скачать
-          </button>}
+          {safeUrl && <ImageDownload url={safeUrl} prompt={item.prompt} />}
         </div>
       </div>
     </div>

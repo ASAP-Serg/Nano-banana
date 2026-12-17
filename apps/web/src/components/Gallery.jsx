@@ -1,12 +1,12 @@
 import {
-  downloadImage,
   formatDurationSeconds,
   formatUsd,
   isSafeMediaUrl,
   totalDisplayCost,
   toast,
 } from "../toast.js";
-import { IconButton, IconDownload, IconInfo, IconRefresh, IconToForm, IconTrash } from "../icons.jsx";
+import { IconButton, IconInfo, IconRefresh, IconToForm, IconTrash } from "../icons.jsx";
+import ImageDownload from "./ImageDownload.jsx";
 
 function cardStatus(item) {
   if (item.status === "failed") return "ошибка";
@@ -151,13 +151,7 @@ export default function Gallery({
                   {item.error_message && <div className="small text-danger mt-1">{item.error_message}</div>}
                   <div className="d-flex flex-wrap gap-1 mt-2">
                     {item.result_url && isSafeMediaUrl(item.result_url) && (
-                      <IconButton
-                        className="btn btn-icon-only btn-download btn-sm"
-                        title="Скачать"
-                        onClick={() => downloadImage(item.result_url, item.prompt)}
-                      >
-                        <IconDownload />
-                      </IconButton>
+                      <ImageDownload url={item.result_url} prompt={item.prompt} compact />
                     )}
                     <IconButton
                       className="btn btn-icon-only btn-edit btn-sm"
